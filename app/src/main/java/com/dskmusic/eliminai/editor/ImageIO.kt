@@ -29,7 +29,7 @@ object ImageIO {
     fun decode(ctx: Context, uri: Uri): Bitmap {
         val cr = ctx.contentResolver
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        cr.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) } ?: error("open")
+        (cr.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds); true } ?: false).also { if (!it) error("open") }
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) error("bounds")
         var sample = 1
         while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= MAX_SIDE) sample *= 2
@@ -84,9 +84,18 @@ object ImageIO {
     }
 
     /** Guarda en Pictures/Eliminai (MediaStore; sin permisos desde Android 10). Devuelve la Uri o null si falla. */
-    fun save(ctx: Context, b: Bitmap, fmt: Int, quality: Int): Uri? {
+    fun defaultName() = "Eliminai_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+
+    private fun cleanName(n: String?): String {
+        val c = (n ?: "").replace(Regex("[\\\\/:*?\"<>|]"), "_").trim().trim('.')
+        return c.ifEmpty { defaultName() }.take(80)
+    }
+
+    /** Guarda en Pictures/Eliminai (MediaStore; sin permisos desde Android 10). Devuelve el nombre del archivo o null si falla. */
+    fun save(ctx: Context, b: Bitmap, fmt: Int, quality: Int, baseName: String? = null): String? {
         val (_, mime, ext) = format(fmt)
-        val name = "Eliminai_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + "." + ext
+        val clean = cleanName(baseName).removeSuffix(".$ext")
+        val name = "$clean.$ext"
         return try {
             if (Build.VERSION.SDK_INT >= 29) {
                 val cv = ContentValues().apply {
@@ -100,14 +109,16 @@ object ImageIO {
                     ctx.contentResolver.openOutputStream(uri)?.use { write(b, fmt, quality, it) } ?: error("stream")
                     ctx.contentResolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
                 } catch (e: Exception) { ctx.contentResolver.delete(uri, null, null); throw e }
-                uri
+                name
             } else {
                 @Suppress("DEPRECATION")
                 val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "Eliminai").apply { mkdirs() }
-                val f = File(dir, name)
+                var f = File(dir, name)
+                var k = 1
+                while (f.exists()) { f = File(dir, "$clean ($k).$ext"); k++ }
                 f.outputStream().use { write(b, fmt, quality, it) }
                 MediaScannerConnection.scanFile(ctx, arrayOf(f.path), arrayOf(mime), null)
-                Uri.fromFile(f)
+                f.name
             }
         } catch (_: Exception) { null }
     }

@@ -29,8 +29,9 @@ android {
         targetSdk = 35
         versionCode = appVersionCode
         versionName = appVersionName
-        // Solo las ABI que importan (ONNX Runtime pesa 26-45 MB por ABI): móviles actuales + emulador.
-        ndk { abiFilters += setOf("arm64-v8a", "x86_64") }
+        externalNativeBuild { cmake { arguments += "-DANDROID_STL=c++_shared" } }
+        // Solo arm64-v8a: móviles actuales (ncnn para ampliar viene precompilado solo para arm64; sin emulador x86).
+        ndk { abiFilters += setOf("arm64-v8a") }
     }
 
     androidResources {
@@ -73,6 +74,13 @@ android {
     lint {
         abortOnError = false
         checkReleaseBuilds = false
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
     }
 
     packaging {

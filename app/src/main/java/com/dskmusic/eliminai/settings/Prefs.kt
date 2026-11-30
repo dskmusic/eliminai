@@ -14,7 +14,9 @@ class Prefs(ctx: Context) {
     private val _accent = mutableIntStateOf(sp.getInt("accent", 0xFF00B0FF.toInt()))
     private val _tutorial = mutableStateOf(sp.getBoolean("tutorialDone", false))
     private val _wifiOnly = mutableStateOf(sp.getBoolean("wifiOnly", true))
-    private val _accel = mutableStateOf(sp.getBoolean("accel", true))
+    private val _hintScroll = mutableStateOf(sp.getBoolean("hintScroll", true))
+    private val _hiRes = mutableStateOf(sp.getBoolean("hiResInpaint", false))
+    private val _accel = mutableStateOf(sp.getBoolean("accel2", false))
     private val _exportFormat = mutableIntStateOf(sp.getInt("exportFormat", 0))   // 0 PNG, 1 JPEG, 2 WebP
     private val _exportQuality = mutableIntStateOf(sp.getInt("exportQuality", 92))
     private val _brushFollowsZoom = mutableStateOf(sp.getBoolean("brushFollowsZoom", false))
@@ -30,12 +32,16 @@ class Prefs(ctx: Context) {
     var tutorialDone: Boolean get() = _tutorial.value; set(v) { _tutorial.value = v; sp.edit().putBoolean("tutorialDone", v).apply() }
     /** Descargar modelos solo con Wi-Fi (en datos móviles se pregunta antes). */
     var wifiOnly: Boolean get() = _wifiOnly.value; set(v) { _wifiOnly.value = v; sp.edit().putBoolean("wifiOnly", v).apply() }
-    /** Usar aceleración (XNNPACK) en la IA; si falla, se cae a CPU sola. */
-    var accel: Boolean get() = _accel.value; set(v) { _accel.value = v; sp.edit().putBoolean("accel", v).apply() }
+    /** Aceleración XNNPACK (experimental): en algunos móviles aborta el proceso al crear la sesión, por eso va desactivada. */
+    var accel: Boolean get() = _accel.value; set(v) { _accel.value = v; sp.edit().putBoolean("accel2", v).apply() }
     var exportFormat: Int get() = _exportFormat.intValue; set(v) { _exportFormat.intValue = v; sp.edit().putInt("exportFormat", v).apply() }
     var exportQuality: Int get() = _exportQuality.intValue; set(v) { _exportQuality.intValue = v; sp.edit().putInt("exportQuality", v).apply() }
     /** true: el pincel escala con el zoom (tamaño fijo respecto a la imagen); false: tamaño constante en pantalla. */
     var brushFollowsZoom: Boolean get() = _brushFollowsZoom.value; set(v) { _brushFollowsZoom.value = v; sp.edit().putBoolean("brushFollowsZoom", v).apply() }
+    /** Pequeño rebote en la fila de herramientas al abrir una imagen, para indicar que hay más. */
+    var hintScroll: Boolean get() = _hintScroll.value; set(v) { _hintScroll.value = v; sp.edit().putBoolean("hintScroll", v).apply() }
+    /** Inpainting en alta resolución: teselas de 512 px nativas en vez de reducir la zona (más nítido, más lento). */
+    var hiResInpaint: Boolean get() = _hiRes.value; set(v) { _hiRes.value = v; sp.edit().putBoolean("hiResInpaint", v).apply() }
     val recents: List<Int> get() = _recents.value
 
     fun addRecent(c: Int) {

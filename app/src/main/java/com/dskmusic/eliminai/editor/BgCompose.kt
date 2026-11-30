@@ -26,9 +26,8 @@ object BgCompose {
         return Bitmap.createScaledBitmap(src, (src.width / f).coerceAtLeast(2), (src.height / f).coerceAtLeast(2), true)
     }
 
-    /** Dibuja fondo + sujeto recortado con [matte] (ALPHA_8) en [dst]. [blurBmp] = versión reducida de [src] si kind = 3. */
-    fun draw(c: Canvas, src: Bitmap, matte: Bitmap, dst: RectF, s: BgSettings, blurBmp: Bitmap?, smooth: Boolean) {
-        val p = Paint(Paint.FILTER_BITMAP_FLAG).apply { isFilterBitmap = smooth }
+    /** Dibuja solo el fondo elegido en [dst]. */
+    fun drawBackground(c: Canvas, src: Bitmap, dst: RectF, s: BgSettings, blurBmp: Bitmap?) {
         when (s.kind) {
             1 -> c.drawRect(dst, Paint().apply { color = s.color1 })
             2 -> c.drawRect(dst, Paint().apply { shader = LinearGradient(dst.left, dst.top, dst.right, dst.bottom, s.color1, s.color2, Shader.TileMode.CLAMP) })
@@ -43,18 +42,46 @@ object BgCompose {
                 c.restore()
             }
         }
+    }
+
+    /** Vista previa: fondo + sujeto recortado con [matte] (ALPHA_8) en [dst]. */
+    fun draw(c: Canvas, src: Bitmap, matte: Bitmap, dst: RectF, s: BgSettings, blurBmp: Bitmap?, smooth: Boolean) {
+        val p = Paint(Paint.FILTER_BITMAP_FLAG).apply { isFilterBitmap = smooth }
+        drawBackground(c, src, dst, s, blurBmp)
         val layer = c.saveLayer(dst, null)
         c.drawBitmap(src, null, dst, p)
         c.drawBitmap(matte, null, dst, Paint(Paint.FILTER_BITMAP_FLAG).apply { xfermode = dstIn })
         c.restoreToCount(layer)
     }
 
-    /** Render final a la resolución de la imagen. */
+    /** Render final a la resolución de la imagen, píxel a píxel (sin depender de modos de mezcla del canvas). */
     fun render(src: Bitmap, matte: Bitmap, s: BgSettings): Bitmap {
-        val out = Bitmap.createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
-        val bb = if (s.kind == 3) blurred(src, s.blur) else null
-        draw(Canvas(out), src, matte, RectF(0f, 0f, src.width.toFloat(), src.height.toFloat()), s, bb, true)
-        bb?.recycle()
-        return out
+        val w = src.width; val h = src.height; val n = w * h
+        val fg = IntArray(n).also { src.getPixels(it, 0, w, 0, 0, w, h) }
+        val m = com.dskmusic.eliminai.ai.MaskOps.toBytes(matte)
+        var bgPx: IntArray? = null
+        if (s.kind != 0) {
+            val bb = if (s.kind == 3) blurred(src, s.blur) else null
+            val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            drawBackground(Canvas(b), src, RectF(0f, 0f, w.toFloat(), h.toFloat()), s, bb)
+            bgPx = IntArray(n).also { b.getPixels(it, 0, w, 0, 0, w, h) }
+            b.recycle(); bb?.recycle()
+        }
+        val out = IntArray(n)
+        for (i in 0 until n) {
+            val f = fg[i]
+            val fa = (((f ushr 24) and 255) * (m[i].toInt() and 255) + 127) / 255
+            val bp = bgPx
+            if (bp == null) { out[i] = (fa shl 24) or (f and 0xFFFFFF); continue }
+            val b = bp[i]; val ba = (b ushr 24) and 255
+            val oa = fa + ba * (255 - fa) / 255
+            if (oa == 0) { out[i] = 0; continue }
+            val kb = ba * (255 - fa) / 255
+            val r = (((f shr 16) and 255) * fa + ((b shr 16) and 255) * kb) / oa
+            val g = (((f shr 8) and 255) * fa + ((b shr 8) and 255) * kb) / oa
+            val bl = ((f and 255) * fa + (b and 255) * kb) / oa
+            out[i] = (oa shl 24) or (r.coerceAtMost(255) shl 16) or (g.coerceAtMost(255) shl 8) or bl.coerceAtMost(255)
+        }
+        return Bitmap.createBitmap(out, w, h, Bitmap.Config.ARGB_8888)
     }
 }

@@ -37,6 +37,13 @@ import androidx.compose.material.icons.filled.PanTool
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.ZoomIn
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -70,6 +77,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.dskmusic.eliminai.EliminaiApp
 import com.dskmusic.eliminai.Nav
 import com.dskmusic.eliminai.R
@@ -84,27 +92,29 @@ fun EditorScreen(vm: EditorViewModel, nav: Nav, onExit: () -> Unit) {
     val ctx = LocalContext.current
     val vt = remember { ViewTransform() }
     val scope = rememberCoroutineScope()
-    val snackbar = remember { SnackbarHostState() }
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     var menu by remember { mutableStateOf(false) }
 
+    var toastShown by remember { mutableStateOf(false) }
     LaunchedEffect(vm.msg?.id) {
-        vm.msg?.let { m -> snackbar.showSnackbar(if (m.arg != null) ctx.getString(m.res, m.arg) else ctx.getString(m.res)) }
+        if (vm.msg != null) { toastShown = true; kotlinx.coroutines.delay(2400); toastShown = false }
     }
     val bgPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> if (uri != null) vm.setBgImage(uri) }
-    val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { vm.save() }
-    fun doSave() {
-        if (Build.VERSION.SDK_INT < 29 && ctx.checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != android.content.pm.PackageManager.PERMISSION_GRANTED)
-            perm.launch(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
-        else vm.save()
+    var pending by remember { mutableStateOf<com.dskmusic.eliminai.editor.SaveOptions?>(null) }
+    var saveDialog by remember { mutableStateOf(false) }
+    val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { pending?.let { vm.save(it) } }
+    fun doSave(o: com.dskmusic.eliminai.editor.SaveOptions) {
+        if (Build.VERSION.SDK_INT < 29 && ctx.checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            pending = o; perm.launch(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        } else vm.save(o)
     }
-    vm.needGroup?.let { g -> NeedModelDialog(g, { vm.needGroup = null }, { vm.needGroup = null; nav.push(Screen.Models) }) }
+    if (saveDialog) SaveDialog(vm.imgW, vm.imgH, { saveDialog = false }) { o -> saveDialog = false; doSave(o) }
+    vm.needGroup?.let { g -> NeedModelDialog(g, { vm.needGroup = null; vm.cancelPending() }, { vm.needGroup = null; vm.cancelPending(); nav.push(Screen.Models) }, { vm.needGroup = null; vm.resumePending() }) }
 
     Scaffold(
-        snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.app_name)) },
+                title = { AppTitle(26.sp, showBy = false) },
                 navigationIcon = { BackButton(onExit) },
                 actions = {
                     IconButton({ vm.undo() }, enabled = vm.history.canUndo && vm.busyRes == null) { Icon(Icons.AutoMirrored.Filled.Undo, stringResource(R.string.undo)) }
@@ -117,8 +127,8 @@ fun EditorScreen(vm: EditorViewModel, nav: Nav, onExit: () -> Unit) {
                     Box {
                         IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, null) }
                         DropdownMenu(menu, { menu = false }) {
-                            DropdownMenuItem({ Text(stringResource(R.string.save)) }, { menu = false; doSave() })
-                            DropdownMenuItem({ Text(stringResource(R.string.share)) }, { menu = false; vm.share { ctx.startActivity(it) } })
+                            DropdownMenuItem({ Text(stringResource(R.string.save)) }, { menu = false; saveDialog = true }, leadingIcon = { Icon(Icons.Default.Save, null) })
+                            DropdownMenuItem({ Text(stringResource(R.string.share)) }, { menu = false; vm.share { ctx.startActivity(it) } }, leadingIcon = { Icon(Icons.Default.Share, null) })
                         }
                     }
                 },
@@ -133,13 +143,13 @@ fun EditorScreen(vm: EditorViewModel, nav: Nav, onExit: () -> Unit) {
                 }
             } else if (landscape) {
                 Row(Modifier.fillMaxSize()) {
-                    CanvasArea(vm, vt, scope, Modifier.weight(1f).fillMaxHeight())
-                    Panel(vm, vt, { bgPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, Modifier.width(340.dp).fillMaxHeight())
+                    CanvasArea(vm, vt, scope, toastShown, Modifier.weight(1f).fillMaxHeight())
+                    Panel(vm, { bgPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, Modifier.width(340.dp).fillMaxHeight())
                 }
             } else {
                 Column(Modifier.fillMaxSize()) {
-                    CanvasArea(vm, vt, scope, Modifier.weight(1f).fillMaxWidth())
-                    Panel(vm, vt, { bgPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, Modifier.fillMaxWidth().heightIn(max = 320.dp))
+                    CanvasArea(vm, vt, scope, toastShown, Modifier.weight(1f).fillMaxWidth())
+                    Panel(vm, { bgPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, Modifier.fillMaxWidth().heightIn(max = 320.dp))
                 }
             }
         }
@@ -147,8 +157,9 @@ fun EditorScreen(vm: EditorViewModel, nav: Nav, onExit: () -> Unit) {
 }
 
 @Composable
-private fun CanvasArea(vm: EditorViewModel, vt: ViewTransform, scope: CoroutineScope, modifier: Modifier) {
-    Box(modifier.background(MaterialTheme.colorScheme.surfaceVariant)) {
+private fun CanvasArea(vm: EditorViewModel, vt: ViewTransform, scope: CoroutineScope, toastShown: Boolean, modifier: Modifier) {
+    val ctx = LocalContext.current
+    Box(modifier.clipToBounds().background(MaterialTheme.colorScheme.surfaceVariant)) {
         EditorCanvas(vm, vt, Modifier.fillMaxSize())
         Row(Modifier.align(Alignment.TopEnd).padding(6.dp)) {
             IconButton({ vt.fitScreen(scope) }) { Icon(Icons.Default.FitScreen, stringResource(R.string.fit_screen)) }
@@ -165,124 +176,18 @@ private fun CanvasArea(vm: EditorViewModel, vt: ViewTransform, scope: CoroutineS
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun ToolChip(selected: Boolean, label: Int, icon: ImageVector, onClick: () -> Unit) {
-    FilterChip(selected, onClick, { Text(stringResource(label)) }, leadingIcon = { Icon(icon, null, Modifier.size(18.dp)) })
-}
-
-@Composable
-private fun Panel(vm: EditorViewModel, vt: ViewTransform, pickBg: () -> Unit, modifier: Modifier) {
-    val busy = vm.busyRes != null
-    Surface(modifier, color = MaterialTheme.colorScheme.surfaceContainer) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(vm.mode == Mode.REMOVE, { vm.setMode(Mode.REMOVE) }, { Text(stringResource(R.string.mode_remove)) }, enabled = !busy)
-                FilterChip(vm.mode == Mode.BG, { vm.setMode(Mode.BG) }, { Text(stringResource(R.string.mode_bg)) }, enabled = !busy)
-            }
-            if (vm.mode == Mode.REMOVE) RemovePanel(vm, busy) else BgPanel(vm, busy, pickBg)
-        }
-    }
-}
-
-@Composable
-private fun BrushControls(vm: EditorViewModel) {
-    LabeledSlider(stringResource(R.string.brush_size), vm.brush, 6f..120f, "${vm.brush.toInt()}") { vm.brush = it }
-    LabeledSlider(stringResource(R.string.hardness), vm.hardness, 0f..1f, "${(vm.hardness * 100).toInt()} %") { vm.hardness = it }
-}
-
-@Composable
-private fun RemovePanel(vm: EditorViewModel, busy: Boolean) {
-    Row(Modifier.horizontalScrollCompat(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        ToolChip(vm.tool == Tool.HAND, R.string.tool_hand, Icons.Default.PanTool) { vm.selectTool(Tool.HAND) }
-        ToolChip(vm.tool == Tool.BRUSH, R.string.tool_brush, Icons.Default.Brush) { vm.selectTool(Tool.BRUSH) }
-        ToolChip(vm.tool == Tool.ERASER, R.string.tool_eraser, Icons.Default.Clear) { vm.selectTool(Tool.ERASER) }
-        ToolChip(vm.tool == Tool.LASSO, R.string.tool_lasso, Icons.Default.Gesture) { vm.selectTool(Tool.LASSO) }
-        ToolChip(vm.tool == Tool.RECT, R.string.tool_rect, Icons.Default.CropSquare) { vm.selectTool(Tool.RECT) }
-        ToolChip(vm.tool == Tool.TAP, R.string.tool_tap, Icons.Default.TouchApp) { vm.selectTool(Tool.TAP) }
-        ToolChip(vm.tool == Tool.TEXT, R.string.tool_text, Icons.Default.TextFields) { vm.selectTool(Tool.TEXT) }
-        ToolChip(vm.tool == Tool.OBJECTS, R.string.tool_objects, Icons.Default.Category) { vm.selectTool(Tool.OBJECTS) }
-    }
-    when (vm.tool) {
-        Tool.BRUSH, Tool.ERASER -> BrushControls(vm)
-        Tool.TAP -> {
-            Text(stringResource(R.string.tap_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                FilterChip(vm.samPositive, { vm.samPositive = true }, { Text(stringResource(R.string.sam_positive)) })
-                FilterChip(!vm.samPositive, { vm.samPositive = false }, { Text(stringResource(R.string.sam_negative)) })
-                TextButton({ vm.samReset() }, enabled = vm.samPoints.isNotEmpty() && !busy) { Text(stringResource(R.string.sam_reset)) }
-                TextButton({ vm.samDone() }, enabled = vm.samPoints.isNotEmpty() && !busy) { Text(stringResource(R.string.sam_done)) }
-            }
-        }
-        Tool.TEXT, Tool.OBJECTS -> {
-            val isText = vm.tool == Tool.TEXT
-            Text(stringResource(if (isText) R.string.text_hint else R.string.objects_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            OutlinedButton({ if (isText) vm.detectText() else vm.detectObjects() }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(if (isText) R.string.detect_text else R.string.detect_objects))
-            }
-            if (vm.boxes.isNotEmpty() && vm.boxesKind == vm.tool) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton({ vm.setAllBoxes(true) }) { Text(stringResource(R.string.select_all)) }
-                    TextButton({ vm.setAllBoxes(false) }) { Text(stringResource(R.string.select_none)) }
-                    TextButton({ vm.boxesToMask(false) }, enabled = !busy) { Text(stringResource(R.string.add_to_selection)) }
-                }
-                Button({ vm.boxesToMask(true) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(if (isText) R.string.remove_text else R.string.remove_selected))
+        run {
+            AnimatedVisibility(toastShown, Modifier.align(Alignment.Center), enter = fadeIn(), exit = fadeOut()) {
+                val m = vm.msg
+                if (m != null) Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.94f), shadowElevation = 10.dp, modifier = Modifier.padding(horizontal = 32.dp)) {
+                    Row(Modifier.padding(horizontal = 18.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Icon(Icons.Default.Info, null, tint = MaterialTheme.colorScheme.primary)
+                        Text(if (m.arg != null) ctx.getString(m.res, m.arg) else ctx.getString(m.res), color = MaterialTheme.colorScheme.inverseOnSurface, style = MaterialTheme.typography.bodyMedium)
+                    }
                 }
             }
         }
-        else -> {}
-    }
-    if (vm.tool == Tool.LASSO || vm.tool == Tool.RECT) Text(stringResource(R.string.shape_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    HorizontalDivider()
-    Row(Modifier.horizontalScrollCompat(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton({ vm.invertMask() }, enabled = !busy) { Text(stringResource(R.string.invert)) }
-        OutlinedButton({ vm.growMask(4) }, enabled = !busy) { Text(stringResource(R.string.grow)) }
-        OutlinedButton({ vm.growMask(-4) }, enabled = !busy) { Text(stringResource(R.string.shrink)) }
-        OutlinedButton({ vm.clearMask() }, enabled = !busy) { Text(stringResource(R.string.clear_selection)) }
-    }
-    LabeledSlider(stringResource(R.string.expand_edge), vm.expandPx.toFloat(), 0f..30f, "${vm.expandPx} px") { vm.expandPx = it.toInt() }
-    Button({ vm.removeSelection() }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-        Icon(Icons.Default.AutoFixHigh, null); Text(stringResource(R.string.remove_btn), Modifier.padding(start = 8.dp))
     }
 }
 
-@Composable
-private fun BgPanel(vm: EditorViewModel, busy: Boolean, pickBg: () -> Unit) {
-    val matteRev = vm.matteRev   // el panel reacciona al aparecer/desaparecer el recorte
-    if (matteRev >= 0 && vm.matte == null) {
-        Text(stringResource(R.string.bg_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Button({ vm.removeBackground() }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.bg_detect)) }
-        OutlinedButton({ vm.matteFromSelection() }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.bg_from_selection)) }
-        return
-    }
-    Row(Modifier.horizontalScrollCompat(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        ToolChip(vm.tool == Tool.HAND, R.string.tool_hand, Icons.Default.PanTool) { vm.selectTool(Tool.HAND) }
-        ToolChip(vm.tool == Tool.RESTORE, R.string.tool_restore, Icons.Default.Brush) { vm.selectTool(Tool.RESTORE) }
-        ToolChip(vm.tool == Tool.ERASE_BG, R.string.tool_erase_bg, Icons.Default.Clear) { vm.selectTool(Tool.ERASE_BG) }
-    }
-    if (vm.tool == Tool.RESTORE || vm.tool == Tool.ERASE_BG) BrushControls(vm)
-    LabeledSlider(stringResource(R.string.bg_edge_shift), vm.edgeShift.toFloat(), -12f..12f, "${vm.edgeShift} px") { vm.edgeShift = it.toInt() }
-    LabeledSlider(stringResource(R.string.bg_edge_feather), vm.edgeFeather.toFloat(), 0f..12f, "${vm.edgeFeather} px") { vm.edgeFeather = it.toInt() }
-    Row(Modifier.horizontalScrollCompat(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton({ vm.applyEdge() }, enabled = !busy) { Text(stringResource(R.string.bg_apply_edge)) }
-        OutlinedButton({ vm.invertMatte() }, enabled = !busy) { Text(stringResource(R.string.invert)) }
-    }
-    HorizontalDivider()
-    val kinds = listOf(R.string.bg_transparent, R.string.bg_color, R.string.bg_gradient, R.string.bg_blur, R.string.bg_image)
-    Row(Modifier.horizontalScrollCompat(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        kinds.forEachIndexed { i, r -> FilterChip(vm.bg.kind == i, { if (i == 4 && vm.bg.image == null) pickBg() else vm.bg = vm.bg.copy(kind = i) }, { Text(stringResource(r)) }) }
-    }
-    when (vm.bg.kind) {
-        1 -> ColorField(stringResource(R.string.color_1), vm.bg.color1) { vm.bg = vm.bg.copy(color1 = it) }
-        2 -> { ColorField(stringResource(R.string.color_1), vm.bg.color1) { vm.bg = vm.bg.copy(color1 = it) }; ColorField(stringResource(R.string.color_2), vm.bg.color2) { vm.bg = vm.bg.copy(color2 = it) } }
-        3 -> LabeledSlider(stringResource(R.string.blur_amount), vm.bg.blur.toFloat(), 4f..48f, "${vm.bg.blur}") { vm.bg = vm.bg.copy(blur = it.toInt()) }
-        4 -> OutlinedButton(pickBg, Modifier.fillMaxWidth()) { Text(stringResource(R.string.bg_pick_image)) }
-    }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-        Button({ vm.applyBackground() }, enabled = !busy, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.bg_apply)) }
-        OutlinedButton({ vm.discardMatte() }, enabled = !busy) { Text(stringResource(R.string.bg_discard)) }
-    }
-}
+

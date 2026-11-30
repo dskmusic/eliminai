@@ -38,8 +38,8 @@
     <string name="manage_models">Gestionar modelos de IA</string>
     <string name="wifi_only">Descargar modelos solo con Wi-Fi</string>
     <string name="wifi_only_hint">Con datos móviles se te preguntará antes de cada descarga.</string>
-    <string name="accel">Aceleración por hardware (XNNPACK)</string>
-    <string name="accel_hint">IA más rápida en la mayoría de móviles. Si falla, Eliminai usa la CPU sola automáticamente.</string>
+    <string name="accel">Aceleración por hardware (experimental)</string>
+    <string name="accel_hint">Usa XNNPACK. En algunos móviles puede cerrar la app; déjala desactivada si se cierra al usar la IA.</string>
     <string name="editor">Editor</string>
     <string name="brush_follows_zoom">El pincel escala con el zoom</string>
     <string name="brush_follows_zoom_hint">Desactivado: el pincel mantiene el mismo tamaño en pantalla. Activado: mantiene el mismo tamaño sobre la imagen.</string>
@@ -183,7 +183,7 @@
     <string name="busy_objects">Detectando objetos…</string>
     <string name="busy_apply">Aplicando…</string>
 
-    <string name="saved_ok">Guardada en Imágenes/Eliminai</string>
+    <string name="saved_ok">Guardada: %1$s</string>
     <string name="err_save">No se pudo guardar la imagen.</string>
     <string name="err_decode">No se pudo abrir esa imagen.</string>
     <string name="err_memory">Memoria insuficiente. Cierra otras apps o prueba un modelo Ligero.</string>
@@ -196,4 +196,21 @@
     <string name="leave_title">Cambios sin guardar</string>
     <string name="leave_body">¿Quieres guardar la imagen antes de salir?</string>
     <string name="dont_save">No guardar</string>
+    <string name="hand_hint">Arrastra para mover la imagen; pellizca para hacer zoom.</string>
+    <string name="hint_big_area">Zona grande: para un resultado más limpio elige el modelo Calidad (LaMa) en Modelos de IA.</string>
+    <string name="save_title">Guardar imagen</string>
+    <string name="file_name">Nombre del archivo</string>
+    <string name="format">Formato</string>
+    <string name="png_hint">PNG no pierde calidad y conserva la transparencia.</string>
+    <string name="upscale_ai">Tamaño (ampliación con IA)</string>
+    <string name="upscale_hint">Usa Real-ESRGAN en tu dispositivo (GPU si hay). Con imágenes grandes puede tardar.</string>
+    <string name="group_upscale">Ampliar (2x / 4x)</string>
+    <string name="busy_upscale">Ampliando con IA…</string>
+    <string name="hint_scroll">Rebote de aviso al desplazar</string>
+    <string name="hint_scroll_hint">Cuando una pantalla o la fila de herramientas tiene más contenido, se mueve un poco una vez para indicarlo (pantallas con listas y fila de herramientas al abrir una imagen).</string>
+    <string name="exit_title">¿Salir de Eliminai?</string>
+    <string name="exit_body">Pulsa Salir para cerrar la app.</string>
+    <string name="exit_btn">Salir</string>
+    <string name="hires_inpaint">Eliminar en alta resolución</string>
+    <string name="hires_inpaint_hint">Rellena las zonas grandes en teselas nativas de 512 px en vez de reducirlas: resultado más nítido, pero más lento. Desactivado por defecto.</string>
 </resources>

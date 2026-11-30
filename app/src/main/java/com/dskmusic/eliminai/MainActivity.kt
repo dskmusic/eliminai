@@ -131,11 +131,24 @@ private fun Root(incoming: androidx.compose.runtime.MutableState<Uri?>) {
             },
         )
     }
-    BackHandler(nav.stack.size > 1) {
-        when (nav.current) {
-            Screen.Editor -> requestLeave()
-            Screen.Tutorial -> { EliminaiApp.prefs.tutorialDone = true; nav.pop() }
-            else -> nav.pop()
+    var exitDlg by remember { mutableStateOf(false) }
+    val activity = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
+    if (exitDlg) {
+        AlertDialog(
+            onDismissRequest = { exitDlg = false },
+            title = { Text(stringResource(R.string.exit_title)) },
+            text = { Text(stringResource(R.string.exit_body)) },
+            confirmButton = { Button({ exitDlg = false; activity?.finish() }) { Text(stringResource(R.string.exit_btn)) } },
+            dismissButton = { TextButton({ exitDlg = false }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
+    // Atrás deshace la navegación paso a paso; en la pantalla de inicio pide confirmación antes de salir.
+    BackHandler(true) {
+        when {
+            nav.current == Screen.Editor -> requestLeave()
+            nav.current == Screen.Tutorial -> { EliminaiApp.prefs.tutorialDone = true; if (nav.stack.size > 1) nav.pop() else nav.replace(Screen.Home) }
+            nav.stack.size > 1 -> nav.pop()
+            else -> exitDlg = true
         }
     }
     Box(Modifier.fillMaxSize()) {

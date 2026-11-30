@@ -38,8 +38,8 @@
     <string name="manage_models">Manage AI models</string>
     <string name="wifi_only">Download models on Wi-Fi only</string>
     <string name="wifi_only_hint">On mobile data you will be asked before any download.</string>
-    <string name="accel">Hardware acceleration (XNNPACK)</string>
-    <string name="accel_hint">Faster AI on most phones. If it fails, Eliminai falls back to plain CPU automatically.</string>
+    <string name="accel">Hardware acceleration (experimental)</string>
+    <string name="accel_hint">Uses XNNPACK. It can crash on some phones; leave it off if the app closes while using AI.</string>
     <string name="editor">Editor</string>
     <string name="brush_follows_zoom">Brush scales with zoom</string>
     <string name="brush_follows_zoom_hint">Off: the brush keeps the same size on screen. On: it keeps the same size on the image.</string>
@@ -183,7 +183,7 @@
     <string name="busy_objects">Detecting objects…</string>
     <string name="busy_apply">Applying…</string>
 
-    <string name="saved_ok">Saved to Pictures/Eliminai</string>
+    <string name="saved_ok">Saved: %1$s</string>
     <string name="err_save">Could not save the image.</string>
     <string name="err_decode">Could not open that image.</string>
     <string name="err_memory">Not enough memory. Close other apps or try a Light model.</string>
@@ -196,4 +196,21 @@
     <string name="leave_title">Unsaved changes</string>
     <string name="leave_body">Do you want to save the image before leaving?</string>
     <string name="dont_save">Don\'t save</string>
+    <string name="hand_hint">Drag to move the image; pinch to zoom.</string>
+    <string name="hint_big_area">Large area: for a cleaner result pick the Quality model (LaMa) in AI models.</string>
+    <string name="save_title">Save image</string>
+    <string name="file_name">File name</string>
+    <string name="format">Format</string>
+    <string name="png_hint">PNG is lossless and keeps transparency.</string>
+    <string name="upscale_ai">Size (AI upscaling)</string>
+    <string name="upscale_hint">Uses Real-ESRGAN on your device (GPU when available). It can take a while on large images.</string>
+    <string name="group_upscale">Upscale (2x / 4x)</string>
+    <string name="busy_upscale">Upscaling with AI…</string>
+    <string name="hint_scroll">Scroll hint bounce</string>
+    <string name="hint_scroll_hint">When a screen or the tools row has more content, it nudges once to show it (screens with lists, and the tools row when you open an image).</string>
+    <string name="exit_title">Leave Eliminai?</string>
+    <string name="exit_body">Press Leave to close the app.</string>
+    <string name="exit_btn">Leave</string>
+    <string name="hires_inpaint">High-resolution removal</string>
+    <string name="hires_inpaint_hint">Fills large areas in native 512 px tiles instead of shrinking them: sharper results, but slower. Off by default.</string>
 </resources>

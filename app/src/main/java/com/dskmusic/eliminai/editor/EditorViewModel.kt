@@ -33,6 +33,7 @@ import com.dskmusic.eliminai.ai.Ort
 import com.dskmusic.eliminai.ai.SamEngine
 import com.dskmusic.eliminai.ai.SamPoint
 import com.dskmusic.eliminai.ai.TextDet
+import com.dskmusic.eliminai.ai.Upscale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -68,6 +69,8 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     val history = History()
     var loading by mutableStateOf(false); private set
     var comparing by mutableStateOf(false)
+    /** El rebote de la fila de herramientas ya se mostró para esta imagen. */
+    var toolsHinted = false
     val imgW get() = work?.width ?: 0
     val imgH get() = work?.height ?: 0
 
@@ -84,7 +87,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     var tool by mutableStateOf(Tool.BRUSH); private set
     var brush by mutableFloatStateOf(32f)                 // dp a zoom "ajustar" (ver EditorCanvas)
     var hardness by mutableFloatStateOf(0.7f)
-    var expandPx by mutableIntStateOf(4)
+    var expandPx by mutableIntStateOf(8)
     fun selectTool(t: Tool) {
         if (t != tool) {
             samDone()
@@ -93,7 +96,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         tool = t
     }
 
-    fun setMode(m: Mode) {
+    fun switchMode(m: Mode) {
         if (m == mode) return
         samDone(); clearBoxes()
         mode = m
@@ -187,7 +190,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun bgJob(block: suspend () -> Unit) = viewModelScope.launch(Dispatchers.Default) { block() }
 
-    fun clearMask() { mask?.let { it.eraseColor(0) }; maskRev++; samPoints.clear(); samBase = null }
+    fun clearMask() { samGen++; mask?.let { it.eraseColor(0) }; maskRev++; samPoints.clear(); samBase = null }
 
     fun invertMask() {
         val m = mask ?: return
@@ -209,6 +212,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: OutOfMemoryError) {
                 say(R.string.err_memory)
             } catch (e: Throwable) {
+                android.util.Log.e("Eliminai", "decode failed", e)
                 say(R.string.err_decode)
             } finally { loading = false }
         }
@@ -222,7 +226,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         work = bmp
         mask = MaskOps.newMask(bmp.width, bmp.height)
         history.clear(); sam.invalidate(); samPoints.clear(); samBase = null; clearBoxes()
-        matte = null; mode = Mode.REMOVE; tool = Tool.BRUSH; comparing = false
+        matte = null; mode = Mode.REMOVE; tool = Tool.BRUSH; comparing = false; toolsHinted = false
         rev++; maskRev++
     }
 
@@ -245,9 +249,14 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     // ---- IA: infraestructura ----
     fun cancelAi() { Ort.cancelActive(); job?.cancel() }
 
-    private fun need(group: String): ModelDef? {
+    /** Acción en espera de que se descargue un modelo: al terminar la descarga se reanuda sola. */
+    private var pendingRetry: (() -> Unit)? = null
+    fun resumePending() { val r = pendingRetry; pendingRetry = null; r?.invoke() }
+    fun cancelPending() { pendingRetry = null }
+
+    private fun need(group: String, retry: () -> Unit): ModelDef? {
         val d = models.selected(group)
-        if (d == null || !models.isReady(d.id)) { needGroup = group; return null }
+        if (d == null || !models.isReady(d.id)) { pendingRetry = retry; needGroup = group; return null }
         return d
     }
 
@@ -263,6 +272,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: OutOfMemoryError) {
                 Ort.releaseAll(); say(R.string.err_memory)
             } catch (e: Throwable) {
+                android.util.Log.e("Eliminai", "ai failed", e)
                 if (isActive) say(R.string.err_ai)
             } finally {
                 withContext(NonCancellable + Dispatchers.Main) { if (job === self) busyRes = null }
@@ -280,15 +290,20 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     // ---- Eliminar secciones ----
     fun removeSelection() {
         val w = work ?: return; val m = mask ?: return
-        val def = need(Catalog.INPAINT) ?: return
+        // Si hay recuadros (texto/objetos) elegidos, "Eliminar" los usa en vez de exigir una selección pintada.
+        if (boxesKind != null && boxes.any { it.selected }) { boxesToMask(true); return }
+        val def = need(Catalog.INPAINT) { removeSelection() } ?: return
         runAi(R.string.busy_inpaint) {
             var bytes = MaskOps.toBytes(m)
             if (MaskOps.isEmpty(bytes, 127)) { say(R.string.err_no_mask); return@runAi }
             bytes = MaskOps.grow(bytes, w.width, w.height, expandPx)
-            val patch = Inpaint.run(w, bytes, def, models.path(def), prefs.accel) { progress = it }
-            ensureActive()
+            val patch = Inpaint.run(w, bytes, def, models.path(def), prefs.accel, prefs.hiResInpaint) { progress = it }
+            coroutineContext.ensureActive()
             commit(patch)
             withContext(Dispatchers.Main) { clearMask() }
+            var cnt = 0
+            for (v in bytes) if ((v.toInt() and 255) > 127) cnt++
+            if (def.id == "migan" && cnt > bytes.size / 8) say(R.string.hint_big_area)
         }
     }
 
@@ -297,19 +312,22 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     val samPoints = mutableStateListOf<SamPoint>()
     var samPositive by mutableStateOf(true)
     private var samBase: ByteArray? = null
+    private var samGen = 0
 
     fun samTap(p: Offset) {
         val w = work ?: return; val m = mask ?: return
-        val def = need(Catalog.SAM) ?: return
+        val def = need(Catalog.SAM) { samTap(p) } ?: return
         if (busyRes != null) return
         if (samPoints.isEmpty()) samBase = MaskOps.toBytes(m)
         samPoints += SamPoint(p.x, p.y, samPositive)
+        val gen = samGen
         runAi(R.string.busy_sam) {
             try {
                 if (!sam.ready) { sam.encode(w, models.path(def, 0), prefs.accel); progress = 0.6f }
-                ensureActive()
+                coroutineContext.ensureActive()
                 val res = sam.decode(samPoints.toList(), null, models.path(def, 1), prefs.accel)
-                ensureActive()
+                coroutineContext.ensureActive()
+                if (gen != samGen) return@runAi
                 val base = samBase
                 val out = ByteArray(res.size) { i ->
                     val r = if ((res[i].toInt() and 255) > 127) 255 else 0
@@ -323,15 +341,19 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Deshace los toques de SAM y vuelve a la selección anterior. */
+    /** Deshace los toques de SAM: la máscara vuelve a como estaba antes del primer toque. */
     fun samReset() {
-        val m = mask ?: return; val b = samBase
-        if (b != null) { MaskOps.writeTo(m, b); maskRev++ }
+        val m = mask ?: return
+        samGen++
+        val b = samBase
+        m.eraseColor(0)
+        if (b != null) MaskOps.writeTo(m, b)
         samPoints.clear(); samBase = null
+        maskRev++
     }
 
     /** Da por buena la selección de SAM (queda en la máscara). */
-    fun samDone() { samPoints.clear(); samBase = null }
+    fun samDone() { samGen++; samPoints.clear(); samBase = null }
 
     // ---- Detección de texto / objetos ----
     val boxes = mutableStateListOf<DetBox>()
@@ -340,20 +362,20 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     fun detectText() {
         val w = work ?: return
-        val def = need(Catalog.TEXT) ?: return
+        val def = need(Catalog.TEXT) { detectText() } ?: return
         runAi(R.string.busy_text) {
             val r = TextDet.run(w, def, models.path(def), prefs.accel)
-            ensureActive()
+            coroutineContext.ensureActive()
             withContext(Dispatchers.Main) { boxes.clear(); boxes += r; boxesKind = Tool.TEXT; if (r.isEmpty()) say(R.string.err_no_text) }
         }
     }
 
     fun detectObjects() {
         val w = work ?: return
-        val def = need(Catalog.OBJECTS) ?: return
+        val def = need(Catalog.OBJECTS) { detectObjects() } ?: return
         runAi(R.string.busy_objects) {
             val r = ObjDet.run(w, def, models.path(def), prefs.accel)
-            ensureActive()
+            coroutineContext.ensureActive()
             withContext(Dispatchers.Main) { boxes.clear(); boxes += r; boxesKind = Tool.OBJECTS; if (r.isEmpty()) say(R.string.err_no_objects) }
         }
     }
@@ -396,7 +418,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             if (!sam.ready) { sam.encode(w, models.path(samDef, 0), prefs.accel); progress = 0.5f }
             val bytes = MaskOps.toBytes(m)
             for (b in sel) {
-                ensureActive()
+                coroutineContext.ensureActive()
                 val r = sam.decode(emptyList(), b.rect, models.path(samDef, 1), prefs.accel)
                 for (i in bytes.indices) if ((r[i].toInt() and 255) > 127) bytes[i] = 255.toByte()
             }
@@ -416,10 +438,10 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     fun removeBackground() {
         val w = work ?: return
-        val def = need(Catalog.BG) ?: return
+        val def = need(Catalog.BG) { removeBackground() } ?: return
         runAi(R.string.busy_bg) {
             val bytes = Matting.run(w, def, models.path(def), prefs.accel) { progress = it }
-            ensureActive()
+            coroutineContext.ensureActive()
             withContext(Dispatchers.Main) { matte = MaskOps.fromBytes(bytes, w.width, w.height); matteRev++; tool = Tool.RESTORE }
         }
     }
@@ -479,18 +501,39 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                 commit(Patch(Rect(0, 0, w.width, w.height), before, after))
                 withContext(Dispatchers.Main) { matte = null; matteRev++; tool = Tool.HAND }
             } catch (e: OutOfMemoryError) { say(R.string.err_memory)
-            } catch (e: Throwable) { say(R.string.err_ai)
+            } catch (e: Throwable) { android.util.Log.e("Eliminai", "apply bg failed", e); say(R.string.err_ai)
             } finally { withContext(NonCancellable + Dispatchers.Main) { busyRes = null } }
         }
     }
 
     // ---- Guardar / compartir ----
-    fun save() {
+    fun save() = save(SaveOptions(ImageIO.defaultName(), prefs.exportFormat, prefs.exportQuality, 1))
+
+    /** Guarda con las opciones elegidas; con ampliación 2x/4x pasa antes por Real-ESRGAN. */
+    fun save(o: SaveOptions) {
         val w = work ?: return
         if (busyRes != null) return
-        viewModelScope.launch {
-            val uri = withContext(Dispatchers.IO) { ImageIO.save(ctx, w, prefs.exportFormat, prefs.exportQuality) }
-            if (uri != null) { history.markSaved(); say(R.string.saved_ok) } else say(R.string.err_save)
+        fun done(name: String?, bw: Int, bh: Int) {
+            android.util.Log.d("Eliminai", "save done name=$name ${bw}x$bh")
+            if (name != null) { history.markSaved(); say(R.string.saved_ok, "$name · ${bw}×${bh}") } else say(R.string.err_save)
+            // Además del aviso centrado, un aviso del sistema que no depende de la pantalla del editor.
+            android.widget.Toast.makeText(ctx, if (name != null) ctx.getString(R.string.saved_ok, "$name · ${bw}×${bh}") else ctx.getString(R.string.err_save), android.widget.Toast.LENGTH_LONG).show()
+        }
+        if (o.scale <= 1) {
+            viewModelScope.launch {
+                val n = withContext(Dispatchers.IO) { ImageIO.save(ctx, w, o.format, o.quality, o.name) }
+                done(n, w.width, w.height)
+            }
+            return
+        }
+        runAi(R.string.busy_upscale) {
+            android.util.Log.d("Eliminai", "upscale start x${o.scale} ${w.width}x${w.height}")
+            val big = Upscale.run(ctx, w, o.scale, { progress = it }, { job?.isActive == false })
+            android.util.Log.d("Eliminai", "upscale ok ${big.width}x${big.height}")
+            try {
+                val n = ImageIO.save(ctx, big, o.format, o.quality, o.name)
+                withContext(Dispatchers.Main) { done(n, big.width, big.height) }
+            } finally { big.recycle() }
         }
     }
 
