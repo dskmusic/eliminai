@@ -13,6 +13,15 @@
 - **Quitar el fondo**: recorte automático con alfa suave, pinceles de restaurar/borrar, borde desplazable y suavizable; después PNG transparente, color, degradado, fondo desenfocado o tu propia imagen.
 - Guardar en `Imágenes/Eliminai` (PNG / JPEG / WebP) o compartir. Español / inglés, temas claro / oscuro / OLED y color de acento a elegir.
 
+## Capturas
+<p align="center">
+<img src=".github/images/es/01.jpg" width="180" />
+<img src=".github/images/es/02.jpg" width="180" />
+<img src=".github/images/es/03.jpg" width="180" />
+<img src=".github/images/es/04.jpg" width="180" />
+<img src=".github/images/es/05.jpg" width="180" />
+</p>
+
 ## Privacidad
 Toda la inferencia ocurre **en el dispositivo**. Tus imágenes nunca se suben. La app solo usa internet para descargar los modelos de IA (bajo demanda, con verificación SHA-256 y solo con Wi-Fi por defecto). Sin anuncios, analítica ni telemetría (el inicializador de telemetría de ONNX Runtime se elimina del manifiesto).
 
