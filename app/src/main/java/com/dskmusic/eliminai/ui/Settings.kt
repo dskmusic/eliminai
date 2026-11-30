@@ -73,9 +73,11 @@ fun SettingsScreen(nav: Nav) {
             Section(R.string.ai_models)
             OutlinedButton({ nav.push(Screen.Models) }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.manage_models)) }
             SwitchRow(R.string.wifi_only, R.string.wifi_only_hint, p.wifiOnly) { p.wifiOnly = it }
+            SwitchRow(R.string.hires_inpaint, R.string.hires_inpaint_hint, p.hiResInpaint) { p.hiResInpaint = it }
             SwitchRow(R.string.accel, R.string.accel_hint, p.accel) { p.accel = it }
             HorizontalDivider()
             Section(R.string.editor)
+            SwitchRow(R.string.hint_scroll, R.string.hint_scroll_hint, p.hintScroll) { p.hintScroll = it }
             SwitchRow(R.string.brush_follows_zoom, R.string.brush_follows_zoom_hint, p.brushFollowsZoom) { p.brushFollowsZoom = it }
             HorizontalDivider()
             Section(R.string.export)

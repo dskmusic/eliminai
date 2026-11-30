@@ -129,12 +129,12 @@ private fun ModelCard(def: ModelDef, download: (String) -> Unit) {
 
 /** Aviso del editor: falta el modelo de una función. Permite descargarlo ahí mismo y se cierra al terminar. */
 @Composable
-fun NeedModelDialog(group: String, onDismiss: () -> Unit, onManage: () -> Unit) {
+fun NeedModelDialog(group: String, onDismiss: () -> Unit, onManage: () -> Unit, onReady: () -> Unit) {
     val mm = EliminaiApp.models
     val def = mm.selected(group) ?: run { onDismiss(); return }
     val st = mm.state(def.id)
     val download = rememberDownloader()
-    LaunchedEffect(st.status) { if (st.status == Status.READY) onDismiss() }
+    LaunchedEffect(st.status) { if (st.status == Status.READY) onReady() }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.need_model_title)) },

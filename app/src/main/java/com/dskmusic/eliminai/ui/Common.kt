@@ -213,7 +213,7 @@ fun AppLogo(size: Dp) {
 
 /** "Eliminai" grande + "by DSK" pequeño, con un degradado que fluye por las letras. */
 @Composable
-fun AppTitle(fontSize: TextUnit, modifier: Modifier = Modifier, animate: Boolean = true) {
+fun AppTitle(fontSize: TextUnit, modifier: Modifier = Modifier, animate: Boolean = true, showBy: Boolean = true) {
     val shift = if (animate) {
         val t = rememberInfiniteTransition(label = "title")
         t.animateFloat(0f, 1f, infiniteRepeatable(tween(4500, easing = LinearEasing)), label = "shift").value
@@ -226,7 +226,7 @@ fun AppTitle(fontSize: TextUnit, modifier: Modifier = Modifier, animate: Boolean
             "Eliminai",
             style = TextStyle(brush = brush, fontSize = fontSize, fontWeight = FontWeight.Black, fontStyle = FontStyle.Italic, fontFamily = FontFamily.SansSerif, letterSpacing = 0.5.sp),
         )
-        Text(
+        if (showBy) Text(
             "by DSK", Modifier.padding(start = 6.dp, bottom = (fontSize.value * 0.12f).dp),
             style = TextStyle(brush = brush, fontSize = fontSize * 0.42f, fontWeight = FontWeight.Bold, fontStyle = FontStyle.Italic, fontFamily = FontFamily.SansSerif),
         )
@@ -247,10 +247,27 @@ fun AttributionFooter(modifier: Modifier = Modifier) {
     )
 }
 
+/** Estado de scroll horizontal que, una vez por imagen, se desplaza un poco a la izquierda y vuelve (si el ajuste está activo). */
+@Composable
+fun rememberHintedRowScroll(shown: () -> Boolean, markShown: () -> Unit): androidx.compose.foundation.ScrollState {
+    val st = rememberScrollState()
+    LaunchedEffect(Unit) {
+        if (!EliminaiApp.prefs.hintScroll || shown()) return@LaunchedEffect
+        kotlinx.coroutines.delay(900)
+        if (st.maxValue > 40) {
+            markShown()
+            st.animateScrollTo(minOf(st.maxValue, 150), tween(380))
+            st.animateScrollTo(0, tween(420))
+        }
+    }
+    return st
+}
+
 /** Scroll vertical con un pequeño "rebote" al entrar para que el usuario sepa que hay más contenido. */
 fun Modifier.hintedScroll(): Modifier = this.composed {
     val st = rememberScrollState()
     LaunchedEffect(Unit) {
+        if (!EliminaiApp.prefs.hintScroll) return@LaunchedEffect
         kotlinx.coroutines.delay(700)
         if (st.maxValue > 40) {
             val d = (st.maxValue / 2).coerceIn(40, 120)

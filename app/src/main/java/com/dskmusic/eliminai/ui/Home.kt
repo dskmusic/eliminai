@@ -43,10 +43,6 @@ fun HomeScreen(vm: EditorViewModel, nav: Nav) {
         if (uri != null) { vm.open(uri); nav.push(Screen.Editor) }
     }
     Box(Modifier.fillMaxSize().systemBarsPadding()) {
-        Row(Modifier.align(Alignment.TopEnd)) {
-            IconButton({ nav.push(Screen.Help) }) { Icon(Icons.AutoMirrored.Filled.HelpOutline, stringResource(R.string.help)) }
-            IconButton({ nav.push(Screen.Settings) }) { Icon(Icons.Default.Settings, stringResource(R.string.settings)) }
-        }
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 32.dp, vertical = 56.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
@@ -66,6 +62,10 @@ fun HomeScreen(vm: EditorViewModel, nav: Nav) {
             }
             Text(stringResource(R.string.privacy_short), Modifier.padding(top = 24.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
             Box(Modifier.padding(top = 24.dp)) { AttributionFooter() }
+        }
+        Row(Modifier.align(Alignment.TopEnd)) {
+            IconButton({ nav.push(Screen.Help) }) { Icon(Icons.AutoMirrored.Filled.HelpOutline, stringResource(R.string.help)) }
+            IconButton({ nav.push(Screen.Settings) }) { Icon(Icons.Default.Settings, stringResource(R.string.settings)) }
         }
     }
 }
