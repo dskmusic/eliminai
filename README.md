@@ -13,6 +13,15 @@
 - **Remove background**: automatic subject matte with soft alpha, manual restore/erase brushes, edge shift/soften, then transparent PNG, solid color, gradient, blurred background or your own image.
 - Save to `Pictures/Eliminai` (PNG / JPEG / WebP) or share. English / Spanish, light / dark / OLED themes, custom accent color.
 
+## Screenshots
+<p align="center">
+<img src=".github/images/en/01.jpg" width="180" />
+<img src=".github/images/en/02.jpg" width="180" />
+<img src=".github/images/en/03.jpg" width="180" />
+<img src=".github/images/en/04.jpg" width="180" />
+<img src=".github/images/en/05.jpg" width="180" />
+</p>
+
 ## Privacy
 All inference happens **on the device**. Your images are never uploaded. The app only uses the internet to download AI models (on demand, SHA-256 verified, Wi-Fi only by default). No ads, analytics or telemetry (the ONNX Runtime telemetry initializer is removed from the manifest).
 
