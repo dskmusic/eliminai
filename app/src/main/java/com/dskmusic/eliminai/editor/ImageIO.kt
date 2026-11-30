@@ -1,0 +1,127 @@
+package com.dskmusic.eliminai.editor
+
+import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Matrix
+import android.media.ExifInterface
+import android.media.MediaScannerConnection
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import androidx.core.content.FileProvider
+import java.io.File
+import java.io.OutputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.max
+
+object ImageIO {
+    /** Lado máximo de trabajo: más grande se reduce (límite de textura de la GPU y de memoria). */
+    const val MAX_SIDE = 4096
+
+    /** Decodifica con muestreo, respeta EXIF y deja un bitmap ARGB_8888 mutable de lado largo ≤ [MAX_SIDE]. Lanza si no se puede. */
+    fun decode(ctx: Context, uri: Uri): Bitmap {
+        val cr = ctx.contentResolver
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        cr.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) } ?: error("open")
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) error("bounds")
+        var sample = 1
+        while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= MAX_SIDE) sample *= 2
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample; inPreferredConfig = Bitmap.Config.ARGB_8888; inMutable = true }
+        var bmp = cr.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) } ?: error("decode")
+        val orientation: Int = (try {
+            cr.openInputStream(uri)?.use { ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL) }
+        } catch (_: Exception) { null }) ?: ExifInterface.ORIENTATION_NORMAL
+        val m = Matrix()
+        when (orientation) {
+            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> m.postScale(-1f, 1f)
+            ExifInterface.ORIENTATION_ROTATE_180 -> m.postRotate(180f)
+            ExifInterface.ORIENTATION_FLIP_VERTICAL -> m.postScale(1f, -1f)
+            ExifInterface.ORIENTATION_TRANSPOSE -> { m.postRotate(90f); m.postScale(-1f, 1f) }
+            ExifInterface.ORIENTATION_ROTATE_90 -> m.postRotate(90f)
+            ExifInterface.ORIENTATION_TRANSVERSE -> { m.postRotate(270f); m.postScale(-1f, 1f) }
+            ExifInterface.ORIENTATION_ROTATE_270 -> m.postRotate(270f)
+        }
+        val longSide = max(bmp.width, bmp.height)
+        if (longSide > MAX_SIDE) { val k = MAX_SIDE.toFloat() / longSide; m.postScale(k, k) }
+        if (!m.isIdentity) {
+            val t = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, m, true)
+            if (t !== bmp) bmp.recycle()
+            bmp = t
+        }
+        if (!bmp.isMutable || bmp.config != Bitmap.Config.ARGB_8888) {
+            val t = bmp.copy(Bitmap.Config.ARGB_8888, true); bmp.recycle(); bmp = t
+        }
+        return bmp
+    }
+
+    @Suppress("DEPRECATION")
+    private fun webp() = if (Build.VERSION.SDK_INT >= 30) Bitmap.CompressFormat.WEBP_LOSSY else Bitmap.CompressFormat.WEBP
+
+    private fun format(fmt: Int) = when (fmt) {
+        1 -> Triple(Bitmap.CompressFormat.JPEG, "image/jpeg", "jpg")
+        2 -> Triple(webp(), "image/webp", "webp")
+        else -> Triple(Bitmap.CompressFormat.PNG, "image/png", "png")
+    }
+
+    /** JPEG no tiene transparencia: se aplana sobre blanco. */
+    private fun flatten(b: Bitmap): Bitmap {
+        val o = Bitmap.createBitmap(b.width, b.height, Bitmap.Config.ARGB_8888)
+        Canvas(o).apply { drawColor(0xFFFFFFFF.toInt()); drawBitmap(b, 0f, 0f, null) }
+        return o
+    }
+
+    private fun write(b: Bitmap, fmt: Int, quality: Int, out: OutputStream) {
+        val (cf, _, _) = format(fmt)
+        val src = if (fmt == 1) flatten(b) else b
+        try { if (!src.compress(cf, quality.coerceIn(1, 100), out)) error("compress") } finally { if (src !== b) src.recycle() }
+    }
+
+    /** Guarda en Pictures/Eliminai (MediaStore; sin permisos desde Android 10). Devuelve la Uri o null si falla. */
+    fun save(ctx: Context, b: Bitmap, fmt: Int, quality: Int): Uri? {
+        val (_, mime, ext) = format(fmt)
+        val name = "Eliminai_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + "." + ext
+        return try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                val cv = ContentValues().apply {
+                    put(MediaStore.Images.Media.DISPLAY_NAME, name)
+                    put(MediaStore.Images.Media.MIME_TYPE, mime)
+                    put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Eliminai")
+                    put(MediaStore.Images.Media.IS_PENDING, 1)
+                }
+                val uri = ctx.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv) ?: return null
+                try {
+                    ctx.contentResolver.openOutputStream(uri)?.use { write(b, fmt, quality, it) } ?: error("stream")
+                    ctx.contentResolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
+                } catch (e: Exception) { ctx.contentResolver.delete(uri, null, null); throw e }
+                uri
+            } else {
+                @Suppress("DEPRECATION")
+                val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "Eliminai").apply { mkdirs() }
+                val f = File(dir, name)
+                f.outputStream().use { write(b, fmt, quality, it) }
+                MediaScannerConnection.scanFile(ctx, arrayOf(f.path), arrayOf(mime), null)
+                Uri.fromFile(f)
+            }
+        } catch (_: Exception) { null }
+    }
+
+    /** Intent de compartir (FileProvider); la imagen se escribe en la caché. */
+    fun shareIntent(ctx: Context, b: Bitmap, fmt: Int, quality: Int): Intent? = try {
+        val (_, mime, ext) = format(fmt)
+        val dir = File(ctx.cacheDir, "shared").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
+        val f = File(dir, "Eliminai.$ext")
+        f.outputStream().use { write(b, fmt, quality, it) }
+        val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".fileprovider", f)
+        Intent.createChooser(
+            Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
+            null,
+        )
+    } catch (_: Exception) { null }
+}

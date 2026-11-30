@@ -1,0 +1,504 @@
+package com.dskmusic.eliminai.editor
+
+import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.BlurMaskFilter
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.Rect
+import android.graphics.RectF
+import android.net.Uri
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.dskmusic.eliminai.EliminaiApp
+import com.dskmusic.eliminai.R
+import com.dskmusic.eliminai.ai.Catalog
+import com.dskmusic.eliminai.ai.DetBox
+import com.dskmusic.eliminai.ai.Inpaint
+import com.dskmusic.eliminai.ai.Matting
+import com.dskmusic.eliminai.ai.MaskOps
+import com.dskmusic.eliminai.ai.ModelDef
+import com.dskmusic.eliminai.ai.ObjDet
+import com.dskmusic.eliminai.ai.Ort
+import com.dskmusic.eliminai.ai.SamEngine
+import com.dskmusic.eliminai.ai.SamPoint
+import com.dskmusic.eliminai.ai.TextDet
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.coroutines.coroutineContext
+import kotlin.math.max
+
+enum class Mode { REMOVE, BG }
+
+/** [draws]: un dedo dibuja; [taps]: un toque actúa (un dedo desplaza); HAND: un dedo desplaza. */
+enum class Tool(val draws: Boolean = false, val taps: Boolean = false) {
+    HAND, BRUSH(draws = true), ERASER(draws = true), LASSO(draws = true), RECT(draws = true),
+    RESTORE(draws = true), ERASE_BG(draws = true), TAP(taps = true), TEXT(taps = true), OBJECTS(taps = true),
+}
+
+/** Mensaje para el usuario (recurso + argumento opcional); [id] distingue repeticiones. */
+class Msg(val res: Int, val arg: String? = null, val id: Long = System.nanoTime())
+
+class EditorViewModel(app: Application) : AndroidViewModel(app) {
+    private val models get() = EliminaiApp.models
+    private val prefs get() = EliminaiApp.prefs
+    private val ctx get() = getApplication<Application>()
+
+    // ---- imagen ----
+    var work by mutableStateOf<Bitmap?>(null); private set
+    var original: Bitmap? = null; private set
+    var rev by mutableIntStateOf(0); private set          // el contenido de [work] cambió
+    val history = History()
+    var loading by mutableStateOf(false); private set
+    var comparing by mutableStateOf(false)
+    val imgW get() = work?.width ?: 0
+    val imgH get() = work?.height ?: 0
+
+    // ---- UI / mensajes ----
+    var msg by mutableStateOf<Msg?>(null); private set
+    var needGroup by mutableStateOf<String?>(null)        // falta descargar el modelo de esta función
+    var busyRes by mutableStateOf<Int?>(null); private set
+    var progress by mutableFloatStateOf(0f); private set
+    private var job: Job? = null
+    private fun say(res: Int, arg: String? = null) { msg = Msg(res, arg) }
+
+    // ---- herramientas ----
+    var mode by mutableStateOf(Mode.REMOVE); private set
+    var tool by mutableStateOf(Tool.BRUSH); private set
+    var brush by mutableFloatStateOf(32f)                 // dp a zoom "ajustar" (ver EditorCanvas)
+    var hardness by mutableFloatStateOf(0.7f)
+    var expandPx by mutableIntStateOf(4)
+    fun selectTool(t: Tool) {
+        if (t != tool) {
+            samDone()
+            if ((t == Tool.TEXT && boxesKind != Tool.TEXT) || (t == Tool.OBJECTS && boxesKind != Tool.OBJECTS) || !(t == Tool.TEXT || t == Tool.OBJECTS)) clearBoxes()
+        }
+        tool = t
+    }
+
+    fun setMode(m: Mode) {
+        if (m == mode) return
+        samDone(); clearBoxes()
+        mode = m
+        tool = if (m == Mode.REMOVE) Tool.BRUSH else Tool.HAND
+    }
+
+    // ---- máscara de selección (ALPHA_8, tamaño de la imagen) ----
+    var mask: Bitmap? = null; private set
+    var maskRev by mutableIntStateOf(0); private set
+    val lasso = mutableStateListOf<Offset>()               // vista previa del lazo (coordenadas de imagen)
+    var rectA by mutableStateOf<Offset?>(null); private set
+    var rectB by mutableStateOf<Offset?>(null); private set
+    private var backup: Bitmap? = null
+    private var last: Offset? = null
+
+    private fun strokeTarget(): Bitmap? = if (tool == Tool.RESTORE || tool == Tool.ERASE_BG) matte else mask
+    private fun touch() { if (tool == Tool.RESTORE || tool == Tool.ERASE_BG) matteRev++ else maskRev++ }
+
+    private fun brushPaint(size: Float): Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
+        strokeWidth = size; color = 0xFFFFFFFF.toInt()
+        if (tool == Tool.ERASER || tool == Tool.ERASE_BG) xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
+        if (hardness < 0.97f) maskFilter = BlurMaskFilter(max(0.6f, size / 2f * (1f - hardness)), BlurMaskFilter.Blur.NORMAL)
+    }
+
+    /** [sizePx]: diámetro del pincel en píxeles de la imagen. */
+    fun strokeStart(p: Offset, sizePx: Float) {
+        val t = strokeTarget() ?: return
+        backup?.recycle(); backup = t.copy(Bitmap.Config.ALPHA_8, true)
+        when (tool) {
+            Tool.LASSO -> { lasso.clear(); lasso += p }
+            Tool.RECT -> { rectA = p; rectB = p }
+            else -> { last = p; strokeDot(p, sizePx) }
+        }
+    }
+
+    fun strokeMove(p: Offset, sizePx: Float) {
+        val t = strokeTarget() ?: return
+        when (tool) {
+            Tool.LASSO -> lasso += p
+            Tool.RECT -> rectB = p
+            else -> {
+                val a = last ?: p
+                Canvas(t).drawLine(a.x, a.y, p.x, p.y, brushPaint(sizePx))
+                last = p; touch()
+            }
+        }
+    }
+
+    fun strokeEnd() {
+        val m = mask
+        when (tool) {
+            Tool.LASSO -> if (m != null && lasso.size > 2) {
+                val path = Path().apply { moveTo(lasso[0].x, lasso[0].y); for (i in 1 until lasso.size) lineTo(lasso[i].x, lasso[i].y); close() }
+                Canvas(m).drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = 0xFFFFFFFF.toInt() })
+                maskRev++
+            }
+            Tool.RECT -> {
+                val a = rectA; val b = rectB
+                if (m != null && a != null && b != null) {
+                    Canvas(m).drawRect(RectF(minOf(a.x, b.x), minOf(a.y, b.y), maxOf(a.x, b.x), maxOf(a.y, b.y)), Paint().apply { color = 0xFFFFFFFF.toInt() })
+                    maskRev++
+                }
+            }
+            else -> {}
+        }
+        lasso.clear(); rectA = null; rectB = null; last = null
+        backup?.recycle(); backup = null
+    }
+
+    /** Un segundo dedo cancela el trazo en curso (se está haciendo zoom). */
+    fun strokeCancel() {
+        val b = backup; val t = strokeTarget()
+        if (b != null && t != null) { Canvas(t).apply { drawColor(0, PorterDuff.Mode.CLEAR); drawBitmap(b, 0f, 0f, Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC) }) }; touch() }
+        lasso.clear(); rectA = null; rectB = null; last = null
+        backup?.recycle(); backup = null
+    }
+
+    /** Un toque con pincel/goma deja un punto. */
+    fun dot(p: Offset, sizePx: Float) {
+        if (strokeTarget() == null || tool == Tool.LASSO || tool == Tool.RECT) return
+        strokeDot(p, sizePx)
+        backup?.recycle(); backup = null; last = null
+    }
+
+    private fun strokeDot(p: Offset, sizePx: Float) {
+        val t = strokeTarget() ?: return
+        Canvas(t).drawPoint(p.x, p.y, brushPaint(sizePx))
+        touch()
+    }
+
+    private fun bgJob(block: suspend () -> Unit) = viewModelScope.launch(Dispatchers.Default) { block() }
+
+    fun clearMask() { mask?.let { it.eraseColor(0) }; maskRev++; samPoints.clear(); samBase = null }
+
+    fun invertMask() {
+        val m = mask ?: return
+        bgJob { val b = MaskOps.invert(MaskOps.toBytes(m)); MaskOps.writeTo(m, b); maskRev++ }
+    }
+
+    fun growMask(px: Int) {
+        val m = mask ?: return
+        bgJob { val b = MaskOps.grow(MaskOps.toBytes(m), m.width, m.height, px); MaskOps.writeTo(m, b); maskRev++ }
+    }
+
+    // ---- abrir / cerrar ----
+    fun open(uri: Uri) {
+        loading = true
+        viewModelScope.launch {
+            try {
+                val bmp = withContext(Dispatchers.IO) { ImageIO.decode(ctx, uri) }
+                setImage(bmp)
+            } catch (e: OutOfMemoryError) {
+                say(R.string.err_memory)
+            } catch (e: Throwable) {
+                say(R.string.err_decode)
+            } finally { loading = false }
+        }
+    }
+
+    private fun setImage(bmp: Bitmap) {
+        cancelAi()
+        Ort.releaseAll()
+        original?.recycle()
+        original = bmp.copy(Bitmap.Config.ARGB_8888, false)
+        work = bmp
+        mask = MaskOps.newMask(bmp.width, bmp.height)
+        history.clear(); sam.invalidate(); samPoints.clear(); samBase = null; clearBoxes()
+        matte = null; mode = Mode.REMOVE; tool = Tool.BRUSH; comparing = false
+        rev++; maskRev++
+    }
+
+    /** Sale del editor: libera bitmaps y modelos. */
+    fun close() {
+        cancelAi()
+        Ort.releaseAll(); sam.invalidate()
+        work = null; original?.recycle(); original = null; mask = null; matte = null
+        history.clear(); samPoints.clear(); clearBoxes()
+        System.gc()
+    }
+
+    override fun onCleared() { close() }
+
+    // ---- deshacer ----
+    fun undo() { val w = work ?: return; if (busyRes != null) return; history.undo(w); afterEdit() }
+    fun redo() { val w = work ?: return; if (busyRes != null) return; history.redo(w); afterEdit() }
+    private fun afterEdit() { rev++; sam.invalidate(); samPoints.clear(); samBase = null; clearBoxes() }
+
+    // ---- IA: infraestructura ----
+    fun cancelAi() { Ort.cancelActive(); job?.cancel() }
+
+    private fun need(group: String): ModelDef? {
+        val d = models.selected(group)
+        if (d == null || !models.isReady(d.id)) { needGroup = group; return null }
+        return d
+    }
+
+    private fun runAi(label: Int, block: suspend () -> Unit) {
+        if (busyRes != null) return
+        busyRes = label; progress = 0f
+        val j = viewModelScope.launch(Dispatchers.Default, CoroutineStart.LAZY) {
+            val self = coroutineContext[Job]
+            try {
+                block()
+            } catch (e: CancellationException) {
+                // cancelado por el usuario
+            } catch (e: OutOfMemoryError) {
+                Ort.releaseAll(); say(R.string.err_memory)
+            } catch (e: Throwable) {
+                if (isActive) say(R.string.err_ai)
+            } finally {
+                withContext(NonCancellable + Dispatchers.Main) { if (job === self) busyRes = null }
+            }
+        }
+        job = j
+        j.start()
+    }
+
+    private suspend fun commit(p: Patch?) = withContext(Dispatchers.Main) {
+        val w = work
+        if (p != null && w != null) { history.apply(w, p); rev++; sam.invalidate(); samPoints.clear(); samBase = null; clearBoxes() }
+    }
+
+    // ---- Eliminar secciones ----
+    fun removeSelection() {
+        val w = work ?: return; val m = mask ?: return
+        val def = need(Catalog.INPAINT) ?: return
+        runAi(R.string.busy_inpaint) {
+            var bytes = MaskOps.toBytes(m)
+            if (MaskOps.isEmpty(bytes, 127)) { say(R.string.err_no_mask); return@runAi }
+            bytes = MaskOps.grow(bytes, w.width, w.height, expandPx)
+            val patch = Inpaint.run(w, bytes, def, models.path(def), prefs.accel) { progress = it }
+            ensureActive()
+            commit(patch)
+            withContext(Dispatchers.Main) { clearMask() }
+        }
+    }
+
+    // ---- Tocar objeto (SAM) ----
+    private val sam = SamEngine()
+    val samPoints = mutableStateListOf<SamPoint>()
+    var samPositive by mutableStateOf(true)
+    private var samBase: ByteArray? = null
+
+    fun samTap(p: Offset) {
+        val w = work ?: return; val m = mask ?: return
+        val def = need(Catalog.SAM) ?: return
+        if (busyRes != null) return
+        if (samPoints.isEmpty()) samBase = MaskOps.toBytes(m)
+        samPoints += SamPoint(p.x, p.y, samPositive)
+        runAi(R.string.busy_sam) {
+            try {
+                if (!sam.ready) { sam.encode(w, models.path(def, 0), prefs.accel); progress = 0.6f }
+                ensureActive()
+                val res = sam.decode(samPoints.toList(), null, models.path(def, 1), prefs.accel)
+                ensureActive()
+                val base = samBase
+                val out = ByteArray(res.size) { i ->
+                    val r = if ((res[i].toInt() and 255) > 127) 255 else 0
+                    max(r, if (base != null) base[i].toInt() and 255 else 0).toByte()
+                }
+                MaskOps.writeTo(m, out); maskRev++
+            } catch (e: Throwable) {
+                samPoints.removeLastOrNull(); if (samPoints.isEmpty()) samBase = null
+                throw e
+            }
+        }
+    }
+
+    /** Deshace los toques de SAM y vuelve a la selección anterior. */
+    fun samReset() {
+        val m = mask ?: return; val b = samBase
+        if (b != null) { MaskOps.writeTo(m, b); maskRev++ }
+        samPoints.clear(); samBase = null
+    }
+
+    /** Da por buena la selección de SAM (queda en la máscara). */
+    fun samDone() { samPoints.clear(); samBase = null }
+
+    // ---- Detección de texto / objetos ----
+    val boxes = mutableStateListOf<DetBox>()
+    var boxesKind by mutableStateOf<Tool?>(null); private set
+    private fun clearBoxes() { boxes.clear(); boxesKind = null }
+
+    fun detectText() {
+        val w = work ?: return
+        val def = need(Catalog.TEXT) ?: return
+        runAi(R.string.busy_text) {
+            val r = TextDet.run(w, def, models.path(def), prefs.accel)
+            ensureActive()
+            withContext(Dispatchers.Main) { boxes.clear(); boxes += r; boxesKind = Tool.TEXT; if (r.isEmpty()) say(R.string.err_no_text) }
+        }
+    }
+
+    fun detectObjects() {
+        val w = work ?: return
+        val def = need(Catalog.OBJECTS) ?: return
+        runAi(R.string.busy_objects) {
+            val r = ObjDet.run(w, def, models.path(def), prefs.accel)
+            ensureActive()
+            withContext(Dispatchers.Main) { boxes.clear(); boxes += r; boxesKind = Tool.OBJECTS; if (r.isEmpty()) say(R.string.err_no_objects) }
+        }
+    }
+
+    /** Un toque con una herramienta de "tocar": SAM o selección de recuadros. */
+    fun onTap(p: Offset) {
+        when (tool) {
+            Tool.TAP -> samTap(p)
+            Tool.TEXT, Tool.OBJECTS -> toggleBoxAt(p)
+            else -> {}
+        }
+    }
+
+    /** Alterna la selección del recuadro bajo el punto (el más pequeño que lo contiene). */
+    fun toggleBoxAt(p: Offset) {
+        val i = boxes.indices.filter { boxes[it].rect.contains(p.x, p.y) }.minByOrNull { boxes[it].rect.width() * boxes[it].rect.height() } ?: return
+        boxes[i] = boxes[i].copy(selected = !boxes[i].selected)
+    }
+
+    fun setAllBoxes(sel: Boolean) { for (i in boxes.indices) boxes[i] = boxes[i].copy(selected = sel) }
+
+    /** Pasa los recuadros elegidos a la máscara (con SAM si hay modelo en objetos) y, opcionalmente, elimina. */
+    fun boxesToMask(thenRemove: Boolean) {
+        val w = work ?: return; val m = mask ?: return
+        val sel = boxes.filter { it.selected }
+        if (sel.isEmpty()) { say(R.string.err_no_box); return }
+        val kind = boxesKind
+        val samDef = if (kind == Tool.OBJECTS) models.selected(Catalog.SAM)?.takeIf { models.isReady(it.id) } else null
+        val fill = { r: RectF, pad: Float ->
+            Canvas(m).drawRect(RectF(r.left - pad, r.top - pad, r.right + pad, r.bottom + pad), Paint().apply { color = 0xFFFFFFFF.toInt() })
+        }
+        if (samDef == null) {
+            sel.forEach { fill(it.rect, if (kind == Tool.TEXT) 2f else 0f) }
+            maskRev++; clearBoxes()
+            if (kind == Tool.OBJECTS) say(R.string.hint_boxes_rect)
+            if (thenRemove) removeSelection()
+            return
+        }
+        runAi(R.string.busy_sam) {
+            if (!sam.ready) { sam.encode(w, models.path(samDef, 0), prefs.accel); progress = 0.5f }
+            val bytes = MaskOps.toBytes(m)
+            for (b in sel) {
+                ensureActive()
+                val r = sam.decode(emptyList(), b.rect, models.path(samDef, 1), prefs.accel)
+                for (i in bytes.indices) if ((r[i].toInt() and 255) > 127) bytes[i] = 255.toByte()
+            }
+            MaskOps.writeTo(m, bytes)
+            withContext(Dispatchers.Main) { maskRev++; clearBoxes() }
+            if (thenRemove) { withContext(Dispatchers.Main) { busyRes = null }; removeSelection() }
+        }
+    }
+
+    // ---- Quitar fondo ----
+    var matte: Bitmap? = null; private set
+    var matteRev by mutableIntStateOf(0); private set
+    var bg by mutableStateOf(BgSettings())
+    var edgeShift by mutableIntStateOf(0)
+    var edgeFeather by mutableIntStateOf(0)
+    private var blurCache: Triple<Int, Int, Bitmap>? = null
+
+    fun removeBackground() {
+        val w = work ?: return
+        val def = need(Catalog.BG) ?: return
+        runAi(R.string.busy_bg) {
+            val bytes = Matting.run(w, def, models.path(def), prefs.accel) { progress = it }
+            ensureActive()
+            withContext(Dispatchers.Main) { matte = MaskOps.fromBytes(bytes, w.width, w.height); matteRev++; tool = Tool.RESTORE }
+        }
+    }
+
+    /** Usa la selección (p. ej. la de "Tocar objeto") como sujeto. */
+    fun matteFromSelection() {
+        val m = mask ?: return; val w = work ?: return
+        val b = MaskOps.toBytes(m)
+        if (MaskOps.isEmpty(b, 127)) { say(R.string.err_no_mask); return }
+        matte = MaskOps.fromBytes(b, w.width, w.height); matteRev++; tool = Tool.RESTORE
+    }
+
+    fun invertMatte() { val m = matte ?: return; MaskOps.writeTo(m, MaskOps.invert(MaskOps.toBytes(m))); matteRev++ }
+
+    fun applyEdge() {
+        val m = matte ?: return
+        if (edgeShift == 0 && edgeFeather == 0) return
+        val s = edgeShift; val f = edgeFeather
+        bgJob {
+            var b = MaskOps.toBytes(m)
+            if (s != 0) b = MaskOps.grow(b, m.width, m.height, s)
+            if (f > 0) b = MaskOps.boxBlur(MaskOps.boxBlur(b, m.width, m.height, f), m.width, m.height, f)
+            MaskOps.writeTo(m, b); matteRev++
+            withContext(Dispatchers.Main) { edgeShift = 0; edgeFeather = 0 }
+        }
+    }
+
+    fun discardMatte() { matte = null; matteRev++ }
+
+    fun setBgImage(uri: Uri) {
+        viewModelScope.launch {
+            try {
+                val b = withContext(Dispatchers.IO) { ImageIO.decode(ctx, uri) }
+                bg = bg.copy(kind = 4, image = b)
+            } catch (e: Throwable) { say(R.string.err_decode) }
+        }
+    }
+
+    /** Versión reducida de la imagen para el fondo desenfocado (en caché por nivel y revisión). */
+    fun blurPreview(level: Int): Bitmap? {
+        val w = work ?: return null
+        val c = blurCache
+        if (c != null && c.first == level && c.second == rev) return c.third
+        val b = BgCompose.blurred(w, level)
+        blurCache = Triple(level, rev, b)
+        return b
+    }
+
+    fun applyBackground() {
+        val w = work ?: return; val mt = matte ?: return
+        if (busyRes != null) return
+        busyRes = R.string.busy_apply; progress = 0f
+        job = viewModelScope.launch(Dispatchers.Default) {
+            try {
+                val after = BgCompose.render(w, mt, bg)
+                val before = w.copy(Bitmap.Config.ARGB_8888, false)
+                commit(Patch(Rect(0, 0, w.width, w.height), before, after))
+                withContext(Dispatchers.Main) { matte = null; matteRev++; tool = Tool.HAND }
+            } catch (e: OutOfMemoryError) { say(R.string.err_memory)
+            } catch (e: Throwable) { say(R.string.err_ai)
+            } finally { withContext(NonCancellable + Dispatchers.Main) { busyRes = null } }
+        }
+    }
+
+    // ---- Guardar / compartir ----
+    fun save() {
+        val w = work ?: return
+        if (busyRes != null) return
+        viewModelScope.launch {
+            val uri = withContext(Dispatchers.IO) { ImageIO.save(ctx, w, prefs.exportFormat, prefs.exportQuality) }
+            if (uri != null) { history.markSaved(); say(R.string.saved_ok) } else say(R.string.err_save)
+        }
+    }
+
+    fun share(onIntent: (android.content.Intent) -> Unit) {
+        val w = work ?: return
+        viewModelScope.launch {
+            val i = withContext(Dispatchers.IO) { ImageIO.shareIntent(ctx, w, prefs.exportFormat, prefs.exportQuality) }
+            if (i != null) onIntent(i) else say(R.string.err_save)
+        }
+    }
+}
