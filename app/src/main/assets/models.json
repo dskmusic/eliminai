@@ -1,0 +1,62 @@
+{
+  "models": [
+    {
+      "id": "migan", "group": "inpaint", "tier": "light", "name": "MI-GAN", "license": "MIT",
+      "files": [
+        { "name": "migan_pipeline_v2.onnx", "size": 28079181, "sha256": "6f1f3530a1a2324b19752018ce756088b07973cda8d7d890034ace5c8a48c40b",
+          "url": "https://huggingface.co/andraniksargsyan/migan/resolve/406830d0fa60666da0071c342ad2fbc8f30c5c64/migan_pipeline_v2.onnx" }
+      ]
+    },
+    {
+      "id": "lama", "group": "inpaint", "tier": "quality", "name": "LaMa", "license": "Apache-2.0",
+      "files": [
+        { "name": "lama_fp32.onnx", "size": 208044816, "sha256": "1faef5301d78db7dda502fe59966957ec4b79dd64e16f03ed96913c7a4eb68d6",
+          "url": "https://huggingface.co/Carve/LaMa-ONNX/resolve/c3c0c9e468934d62e79c329e35d82dd09ff8c444/lama_fp32.onnx" }
+      ]
+    },
+    {
+      "id": "u2netp", "group": "bg", "tier": "light", "name": "U²-Netp", "license": "Apache-2.0",
+      "files": [
+        { "name": "u2netp.onnx", "size": 4574861, "sha256": "309c8469258dda742793dce0ebea8e6dd393174f89934733ecc8b14c76f4ddd8",
+          "url": "https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx" }
+      ]
+    },
+    {
+      "id": "isnet", "group": "bg", "tier": "quality", "name": "IS-Net", "license": "Apache-2.0",
+      "files": [
+        { "name": "isnet-general-use.onnx", "size": 178648008, "sha256": "60920e99c45464f2ba57bee2ad08c919a52bbf852739e96947fbb4358c0d964a",
+          "url": "https://github.com/danielgatis/rembg/releases/download/v0.0.0/isnet-general-use.onnx" }
+      ]
+    },
+    {
+      "id": "mobilesam", "group": "sam", "tier": "balanced", "name": "MobileSAM", "license": "MIT / Apache-2.0",
+      "files": [
+        { "name": "mobile_sam_image_encoder.onnx", "size": 28157093, "sha256": "580f5fb648ea1062c0aabc26217aed56921985f03f0cbbd852bba81d760cc749",
+          "url": "https://huggingface.co/Acly/MobileSAM/resolve/0d3b403339b4674a82493d5e97964dd78089ddc8/mobile_sam_image_encoder.onnx" },
+        { "name": "sam_mask_decoder_single.onnx", "size": 16501323, "sha256": "93915fc7c993ab9d59ab8c9ccd3bce37f7509c81ab4150a74abd4d2abbd8570d",
+          "url": "https://huggingface.co/Acly/MobileSAM/resolve/0d3b403339b4674a82493d5e97964dd78089ddc8/sam_mask_decoder_single.onnx" }
+      ]
+    },
+    {
+      "id": "ppocr_det", "group": "text", "tier": "light", "name": "PP-OCRv3 det", "license": "Apache-2.0",
+      "files": [
+        { "name": "ppocr_v3_det.onnx", "size": 2429873, "sha256": "ee40e80071ba3a320d4efda75f3e22047a7d049e9bf7bcaaf9daea23fc21b935",
+          "url": "https://huggingface.co/monkt/paddleocr-onnx/resolve/7b02d0a30a07ba2b92ad1ff5a8941ae2c633de65/detection/v3/det.onnx" }
+      ]
+    },
+    {
+      "id": "yolox_nano", "group": "objects", "tier": "light", "name": "YOLOX-nano", "license": "Apache-2.0",
+      "files": [
+        { "name": "yolox_nano.onnx", "size": 3659407, "sha256": "c789161ed43c8269fcd4e67c67eeeb4e80c622da2eb296a20bc6007bd18a0b7d",
+          "url": "https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_nano.onnx" }
+      ]
+    },
+    {
+      "id": "yolox_tiny", "group": "objects", "tier": "balanced", "name": "YOLOX-tiny", "license": "Apache-2.0",
+      "files": [
+        { "name": "yolox_tiny.onnx", "size": 20219662, "sha256": "427cc366d34e27ff7a03e2899b5e3671425c262ea2291f88bb942bc1cc70b0f7",
+          "url": "https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_tiny.onnx" }
+      ]
+    }
+  ]
+}
