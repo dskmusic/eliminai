@@ -51,7 +51,7 @@ enum class Mode { REMOVE, BG }
 /** [draws]: un dedo dibuja; [taps]: un toque actúa (un dedo desplaza); HAND: un dedo desplaza. */
 enum class Tool(val draws: Boolean = false, val taps: Boolean = false) {
     HAND, BRUSH(draws = true), ERASER(draws = true), LASSO(draws = true), RECT(draws = true),
-    RESTORE(draws = true), ERASE_BG(draws = true), TAP(taps = true), TEXT(taps = true), OBJECTS(taps = true),
+    RESTORE(draws = true), ERASE_BG(draws = true), REVERT(draws = true), TAP(taps = true), TEXT(taps = true), OBJECTS(taps = true),
 }
 
 /** Mensaje para el usuario (recurso + argumento opcional); [id] distingue repeticiones. */
@@ -125,7 +125,9 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     private fun histFor() = if (tool == Tool.RESTORE || tool == Tool.ERASE_BG) matteHist else maskHist
     private fun snap(b: Bitmap?, h: SnapStack) { if (b != null) h.push(b.copy(Bitmap.Config.ALPHA_8, true)) }
 
-    private fun strokeTarget(): Bitmap? = if (tool == Tool.RESTORE || tool == Tool.ERASE_BG) matte else mask
+    /** Trazo temporal de Restaurar (devuelve píxeles de [original]); se vuelca a la imagen al soltar. */
+    var revMask: Bitmap? = null; private set
+    private fun strokeTarget(): Bitmap? = when (tool) { Tool.RESTORE, Tool.ERASE_BG -> matte; Tool.REVERT -> revMask; else -> mask }
     private fun touch() { if (tool == Tool.RESTORE || tool == Tool.ERASE_BG) matteRev++ else maskRev++ }
 
     private fun brushPaint(size: Float): Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -177,7 +179,8 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             else -> {}
         }
         lasso.clear(); rectA = null; rectB = null; last = null
-        backup?.let { histFor().push(it) }; backup = null
+        if (tool == Tool.REVERT) { commitRevert(); backup?.recycle() } else backup?.let { histFor().push(it) }
+        backup = null
     }
 
     /** Un segundo dedo cancela el trazo en curso (se está haciendo zoom). */
@@ -191,9 +194,47 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     /** Un toque con pincel/goma deja un punto. */
     fun dot(p: Offset, sizePx: Float) {
         if (strokeTarget() == null || tool == Tool.LASSO || tool == Tool.RECT) return
+        if (tool == Tool.REVERT) { strokeDot(p, sizePx); commitRevert(); return }
         snap(strokeTarget(), histFor())
         strokeDot(p, sizePx)
         backup?.recycle(); backup = null; last = null
+    }
+
+    /** Copia de [original] sobre [work] lo pintado en [revMask], como un parche deshacible. */
+    private fun commitRevert() {
+        val w = work; val o = original; val m = revMask ?: return
+        if (w == null || o == null || o.width != w.width || o.height != w.height) { m.eraseColor(0); maskRev++; return }
+        val b = MaskOps.toBytes(m); val W = w.width
+        var x0 = W; var y0 = w.height; var x1 = -1; var y1 = -1
+        for (i in b.indices) if (b[i].toInt() != 0) { val x = i % W; val y = i / W; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y }
+        if (x1 < 0) { maskRev++; return }
+        val r = Rect(x0, y0, x1 + 1, y1 + 1)
+        val before = Bitmap.createBitmap(w, r.left, r.top, r.width(), r.height())
+        val piece = Bitmap.createBitmap(o, r.left, r.top, r.width(), r.height()).copy(Bitmap.Config.ARGB_8888, true)
+        val mpart = Bitmap.createBitmap(m, r.left, r.top, r.width(), r.height())
+        Canvas(piece).drawBitmap(mpart, 0f, 0f, Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) })
+        val after = before.copy(Bitmap.Config.ARGB_8888, true)
+        Canvas(after).drawBitmap(piece, 0f, 0f, null)
+        piece.recycle(); mpart.recycle()
+        m.eraseColor(0); maskRev++
+        // Si no cambia ningún píxel (p. ej. se pinta sobre algo ya original) no se crea paso: no debe borrar el rehacer.
+        if (!differs(before, after)) { before.recycle(); after.recycle(); return }
+        history.apply(w, Patch(r, before, after)); afterEdit()
+    }
+
+    /** ¿Algún canal cambia más de 2? Mezclar un píxel ya original da diferencias de ±1 por redondeo: eso no es un paso. */
+    private fun differs(a: Bitmap, b: Bitmap): Boolean {
+        val w = a.width; val x = IntArray(w); val y = IntArray(w)
+        for (r in 0 until a.height) {
+            a.getPixels(x, 0, w, 0, r, w, 1); b.getPixels(y, 0, w, 0, r, w, 1)
+            for (i in 0 until w) {
+                val p = x[i]; val q = y[i]
+                if (p == q) continue
+                if (Math.abs((p ushr 24) - (q ushr 24)) > 2 || Math.abs(((p shr 16) and 255) - ((q shr 16) and 255)) > 2 ||
+                    Math.abs(((p shr 8) and 255) - ((q shr 8) and 255)) > 2 || Math.abs((p and 255) - (q and 255)) > 2) return true
+            }
+        }
+        return false
     }
 
     private fun strokeDot(p: Offset, sizePx: Float) {
@@ -243,7 +284,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         original?.recycle()
         original = bmp.copy(Bitmap.Config.ARGB_8888, false)
         work = bmp
-        mask = MaskOps.newMask(bmp.width, bmp.height)
+        mask = MaskOps.newMask(bmp.width, bmp.height); revMask = MaskOps.newMask(bmp.width, bmp.height)
         history.clear(); maskHist.clear(); matteHist.clear(); sam.invalidate(); samPoints.clear(); samBase = null; clearBoxes()
         matte = null; mode = Mode.REMOVE; tool = Tool.BRUSH; comparing = false; toolsHinted = false
         rev++; maskRev++
@@ -253,7 +294,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     fun close() {
         cancelAi()
         Ort.releaseAll(); sam.invalidate()
-        work = null; original?.recycle(); original = null; mask = null; matte = null
+        work = null; original?.recycle(); original = null; mask = null; revMask = null; matte = null
         history.clear(); maskHist.clear(); matteHist.clear(); samPoints.clear(); clearBoxes()
         System.gc()
     }
@@ -263,7 +304,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     // ---- deshacer ----
     /** Deshacer/rehacer actúa sobre el recorte (Quitar fondo), si no sobre la selección y, agotada ésta, sobre la imagen. */
     private val onMatte get() = matteRev >= 0 && mode == Mode.BG && matte != null
-    private val onMask get() = mode == Mode.REMOVE
+    private val onMask get() = mode == Mode.REMOVE && tool != Tool.REVERT   // con Restaurar, deshacer va al historial de la imagen
     val canUndo: Boolean get() = if (onMatte) matteHist.canUndo else (onMask && maskHist.canUndo) || (!onMatte && history.canUndo)
     val canRedo: Boolean get() = if (onMatte) matteHist.canRedo else (onMask && maskHist.canRedo) || (!onMatte && history.canRedo)
 

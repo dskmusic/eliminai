@@ -23,6 +23,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.AutoFixHigh
@@ -120,6 +121,7 @@ fun EditorScreen(vm: EditorViewModel, nav: Nav, onExit: () -> Unit) {
                 actions = {
                     TextButton({ saveDialog = true }) { Text(stringResource(R.string.save).uppercase(), style = MaterialTheme.typography.titleMedium) }
                     IconButton({ vm.share { ctx.startActivity(it) } }) { Icon(Icons.Default.Share, stringResource(R.string.share)) }
+                    IconButton({ nav.push(Screen.Help) }) { Icon(Icons.AutoMirrored.Filled.HelpOutline, stringResource(R.string.help)) }
                 },
             )
         },
