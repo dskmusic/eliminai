@@ -211,6 +211,15 @@
     <string name="busy_upscale">Upscaling with AI…</string>
     <string name="hint_scroll">Scroll hint bounce</string>
     <string name="hint_scroll_hint">When a screen or the tools row has more content, it nudges once to show it (screens with lists, and the tools row when you open an image).</string>
+    <string name="notif_ch_busy">Processing</string>
+    <string name="notif_ch_done">Processing finished</string>
+    <string name="notif_done">Done! Your image is ready.</string>
+    <string name="notify_done">Alert when finished</string>
+    <string name="notify_done_hint">Sounds and vibrates when processing ends while you are in another app, even in silent or Do Not Disturb mode (the latter needs allowing it in the notification channel settings).</string>
+    <string name="notif_title">Allow notifications</string>
+    <string name="notif_body">While Eliminai is processing an image, Android shows a notification so the work keeps running if you switch to another app. Without it, the process can be stopped or fail when you come back.</string>
+    <string name="notif_allow">Allow</string>
+    <string name="notif_later">Not now</string>
     <string name="exit_title">Leave Eliminai?</string>
     <string name="exit_body">Press Leave to close the app.</string>
     <string name="exit_btn">Leave</string>

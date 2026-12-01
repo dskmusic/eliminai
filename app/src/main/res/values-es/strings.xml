@@ -211,6 +211,15 @@
     <string name="busy_upscale">Ampliando con IA…</string>
     <string name="hint_scroll">Rebote de aviso al desplazar</string>
     <string name="hint_scroll_hint">Cuando una pantalla o la fila de herramientas tiene más contenido, se mueve un poco una vez para indicarlo (pantallas con listas y fila de herramientas al abrir una imagen).</string>
+    <string name="notif_ch_busy">Procesando</string>
+    <string name="notif_ch_done">Proceso terminado</string>
+    <string name="notif_done">¡Listo! Tu imagen está preparada.</string>
+    <string name="notify_done">Avisar al terminar</string>
+    <string name="notify_done_hint">Suena y vibra al acabar el procesado si estás en otra app, incluso en modo silencio o No molestar (esto último hay que permitirlo en los ajustes del canal de notificación).</string>
+    <string name="notif_title">Permitir notificaciones</string>
+    <string name="notif_body">Mientras Eliminai procesa una imagen, Android muestra una notificación para que el trabajo siga si cambias a otra app. Sin ella, el proceso puede detenerse o fallar al volver.</string>
+    <string name="notif_allow">Permitir</string>
+    <string name="notif_later">Ahora no</string>
     <string name="exit_title">¿Salir de Eliminai?</string>
     <string name="exit_body">Pulsa Salir para cerrar la app.</string>
     <string name="exit_btn">Salir</string>

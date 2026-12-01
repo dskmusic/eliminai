@@ -342,10 +342,13 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     private fun runAi(label: Int, block: suspend () -> Unit) {
         if (busyRes != null) return
         busyRes = label; progress = 0f
-        val j = viewModelScope.launch(Dispatchers.Default, CoroutineStart.LAZY) {
+        com.dskmusic.eliminai.BusyService.start(ctx, label)
+        val j =viewModelScope.launch(Dispatchers.Default, CoroutineStart.LAZY) {
             val self = coroutineContext[Job]
+            var ok = false
+            val ticker = launch { while (true) { com.dskmusic.eliminai.BusyService.update(ctx, label, progress); kotlinx.coroutines.delay(700) } }
             try {
-                block()
+                block(); ok = true
             } catch (e: CancellationException) {
                 // cancelado por el usuario
             } catch (e: OutOfMemoryError) {
@@ -354,7 +357,13 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                 android.util.Log.e("Eliminai", "ai failed", e)
                 if (isActive) say(R.string.err_ai)
             } finally {
-                withContext(NonCancellable + Dispatchers.Main) { if (job === self) busyRes = null }
+                ticker.cancel()
+                withContext(NonCancellable + Dispatchers.Main) {
+                    if (job === self) {
+                        busyRes = null; com.dskmusic.eliminai.BusyService.stop(ctx)
+                        if (ok && prefs.notifyDone && !EliminaiApp.visible) com.dskmusic.eliminai.BusyService.done(ctx, label)
+                    }
+                }
             }
         }
         job = j
@@ -578,7 +587,8 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         val w = work ?: return; val mt = matte ?: return
         if (busyRes != null) return
         busyRes = R.string.busy_apply; progress = 0f
-        job = viewModelScope.launch(Dispatchers.Default) {
+        com.dskmusic.eliminai.BusyService.start(ctx, R.string.busy_apply)
+        job =viewModelScope.launch(Dispatchers.Default) {
             try {
                 val after = BgCompose.render(w, mt, bg)
                 val before = w.copy(Bitmap.Config.ARGB_8888, false)
@@ -586,7 +596,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                 withContext(Dispatchers.Main) { matte = null; matteHist.clear(); matteRev++; tool = Tool.HAND }
             } catch (e: OutOfMemoryError) { say(R.string.err_memory)
             } catch (e: Throwable) { android.util.Log.e("Eliminai", "apply bg failed", e); say(R.string.err_ai)
-            } finally { withContext(NonCancellable + Dispatchers.Main) { busyRes = null } }
+            } finally { withContext(NonCancellable + Dispatchers.Main) { busyRes = null; com.dskmusic.eliminai.BusyService.stop(ctx) } }
         }
     }
 
