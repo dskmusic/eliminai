@@ -61,3 +61,40 @@ class History(private val budget: Long = 256L shl 20) {
         Canvas(work).drawBitmap(src, r.left.toFloat(), r.top.toFloat(), srcPaint)
     }
 }
+
+/**
+ * Deshacer/rehacer de una máscara ALPHA_8 por instantáneas completas, con presupuesto de memoria.
+ * ponytail: instantánea entera por paso; si pesa, guardar solo la caja modificada.
+ */
+class SnapStack(private val budget: Long = 96L shl 20) {
+    private val undoList = ArrayList<Bitmap>()
+    private val redoList = ArrayList<Bitmap>()
+    private val srcPaint = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC) }
+
+    var version by mutableIntStateOf(0)
+        private set
+    val canUndo get() = version >= 0 && undoList.isNotEmpty()
+    val canRedo get() = version >= 0 && redoList.isNotEmpty()
+
+    /** [before]: copia del estado previo al cambio (la pila se queda con ella). */
+    fun push(before: Bitmap) {
+        undoList += before
+        redoList.forEach { it.recycle() }; redoList.clear()
+        var total = undoList.sumOf { it.allocationByteCount.toLong() }
+        while (total > budget && undoList.size > 1) { val o = undoList.removeAt(0); total -= o.allocationByteCount; o.recycle() }
+        version++
+    }
+
+    fun undo(cur: Bitmap) = swap(cur, undoList, redoList)
+    fun redo(cur: Bitmap) = swap(cur, redoList, undoList)
+
+    private fun swap(cur: Bitmap, from: ArrayList<Bitmap>, to: ArrayList<Bitmap>) {
+        val b = from.removeLastOrNull() ?: return
+        to += cur.copy(Bitmap.Config.ALPHA_8, true)
+        // Un A8 se dibuja como máscara de cobertura: hay que vaciar antes o los píxeles a 0 no se restauran.
+        Canvas(cur).apply { drawColor(0, PorterDuff.Mode.CLEAR); drawBitmap(b, 0f, 0f, null) }
+        b.recycle(); version++
+    }
+
+    fun clear() { undoList.forEach { it.recycle() }; redoList.forEach { it.recycle() }; undoList.clear(); redoList.clear(); version++ }
+}
