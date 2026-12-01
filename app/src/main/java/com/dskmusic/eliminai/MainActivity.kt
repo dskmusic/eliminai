@@ -7,6 +7,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -56,6 +57,8 @@ class Nav(initial: Screen) {
 
 class MainActivity : ComponentActivity() {
     private val incoming = mutableStateOf<Uri?>(null)
+    private val vm: EditorViewModel by viewModels()
+    private val snapshot by lazy { java.io.File(cacheDir, "session.png") }
 
     /** Aplica el idioma elegido en Ajustes (automático = el del sistema). */
     override fun attachBaseContext(base: android.content.Context) {
@@ -76,7 +79,20 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         if (savedInstanceState == null) incoming.value = imageFrom(intent)
+        // El sistema mató el proceso en segundo plano: se reabre la última imagen de trabajo.
+        else if (vm.work == null && snapshot.exists()) incoming.value = Uri.fromFile(snapshot)
         setContent { EliminaiTheme { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { Root(incoming) } } }
+    }
+
+    // ponytail: solo se guarda la imagen resultante (PNG); se pierden historial/máscara/original tras morir el proceso.
+    override fun onStart() { super.onStart(); EliminaiApp.visible = true }
+
+    override fun onStop() {
+        super.onStop()
+        EliminaiApp.visible = false
+        val w = vm.work
+        if (w == null) snapshot.delete()
+        else Thread { runCatching { snapshot.outputStream().use { w.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) } } }.start()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -133,6 +149,31 @@ private fun Root(incoming: androidx.compose.runtime.MutableState<Uri?>) {
     }
     var exitDlg by remember { mutableStateOf(false) }
     val activity = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
+
+    // Permiso de notificaciones (Android 13+): se explica y se pide en cada arranque mientras falte.
+    val perm = android.Manifest.permission.POST_NOTIFICATIONS
+    fun missing() = android.os.Build.VERSION.SDK_INT >= 33 && activity != null &&
+        androidx.core.content.ContextCompat.checkSelfPermission(activity, perm) != android.content.pm.PackageManager.PERMISSION_GRANTED
+    var notifDlg by remember { mutableStateOf(missing()) }
+    val launcher = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
+    if (notifDlg) {
+        AlertDialog(
+            onDismissRequest = { notifDlg = false },
+            title = { Text(stringResource(R.string.notif_title)) },
+            text = { Text(stringResource(R.string.notif_body)) },
+            confirmButton = {
+                Button({
+                    notifDlg = false
+                    val asked = EliminaiApp.prefs.notifAsked
+                    // Tras denegarlo, el sistema ya no muestra el diálogo: se lleva a los ajustes de la app.
+                    if (asked && activity != null && !activity.shouldShowRequestPermissionRationale(perm)) {
+                        activity.startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, activity.packageName))
+                    } else { EliminaiApp.prefs.notifAsked = true; launcher.launch(perm) }
+                }) { Text(stringResource(R.string.notif_allow)) }
+            },
+            dismissButton = { TextButton({ notifDlg = false }) { Text(stringResource(R.string.notif_later)) } },
+        )
+    }
     if (exitDlg) {
         AlertDialog(
             onDismissRequest = { exitDlg = false },

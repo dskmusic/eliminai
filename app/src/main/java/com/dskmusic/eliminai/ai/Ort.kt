@@ -57,9 +57,13 @@ object Ort {
     /** Ejecuta la sesión; [cancelActive] puede abortar la ejecución en curso. */
     fun run(s: OrtSession, inputs: Map<String, OnnxTensor>): OrtSession.Result {
         val ro = OrtSession.RunOptions()
-        activeRun = ro
-        try { return s.run(inputs, ro) } finally { activeRun = null; ro.close() }
+        activeRun = ro; running.incrementAndGet()
+        try { return s.run(inputs, ro) } finally { running.decrementAndGet(); activeRun = null; ro.close() }
     }
+
+    private val running = java.util.concurrent.atomic.AtomicInteger()
+    /** Hay una inferencia en curso: cerrar la sesión ahora cuelga/crashea el código nativo. */
+    val busy get() = running.get() > 0
 
     fun cancelActive() { try { activeRun?.setTerminate(true) } catch (_: Throwable) {} }
 

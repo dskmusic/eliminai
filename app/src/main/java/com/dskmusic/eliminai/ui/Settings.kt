@@ -79,6 +79,7 @@ fun SettingsScreen(nav: Nav) {
             Section(R.string.editor)
             SwitchRow(R.string.hint_scroll, R.string.hint_scroll_hint, p.hintScroll) { p.hintScroll = it }
             SwitchRow(R.string.brush_follows_zoom, R.string.brush_follows_zoom_hint, p.brushFollowsZoom) { p.brushFollowsZoom = it }
+            SwitchRow(R.string.notify_done, R.string.notify_done_hint, p.notifyDone) { p.notifyDone = it }
             HorizontalDivider()
             Section(R.string.export)
             Row(Modifier.horizontalScrollCompat(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -42,6 +42,9 @@ class Prefs(ctx: Context) {
     var hintScroll: Boolean get() = _hintScroll.value; set(v) { _hintScroll.value = v; sp.edit().putBoolean("hintScroll", v).apply() }
     /** Inpainting en alta resolución: teselas de 512 px nativas en vez de reducir la zona (más nítido, más lento). */
     var hiResInpaint: Boolean get() = _hiRes.value; set(v) { _hiRes.value = v; sp.edit().putBoolean("hiResInpaint", v).apply() }
+    private val _notifyDone = mutableStateOf(sp.getBoolean("notifyDone", true))
+    var notifyDone: Boolean get() = _notifyDone.value; set(v) { _notifyDone.value = v; sp.edit().putBoolean("notifyDone", v).apply() }
+    var notifAsked: Boolean get() = sp.getBoolean("notifAsked", false); set(v) { sp.edit().putBoolean("notifAsked", v).apply() }
     val recents: List<Int> get() = _recents.value
 
     fun addRecent(c: Int) {
