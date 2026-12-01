@@ -64,7 +64,7 @@ class ViewTransform {
     private var fling: Job? = null
 
     val fit: Float get() = if (iw == 0 || ih == 0 || vw == 0f || vh == 0f) 1f else min(vw / iw, vh / ih)
-    val maxScale: Float get() = max(8f, 4f / fit).coerceAtMost(64f)
+    val maxScale: Float get() = max(24f, 12f / fit).coerceAtMost(192f)
 
     private fun limit(s: Float, t: Float, view: Float, dim: Float): Float {
         val e = max(0f, (dim * fit * s - view) / 2f)
