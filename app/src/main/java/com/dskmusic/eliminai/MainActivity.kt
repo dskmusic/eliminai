@@ -93,7 +93,7 @@ class MainActivity : ComponentActivity() {
             Intent.ACTION_SEND ->
                 if (android.os.Build.VERSION.SDK_INT >= 33) i.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
                 else i.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
-            Intent.ACTION_VIEW -> i.data
+            Intent.ACTION_VIEW, Intent.ACTION_EDIT -> i.data
             else -> null
         }
     }

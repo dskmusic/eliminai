@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.InvertColors
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.PanTool
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material3.Button
@@ -66,14 +67,14 @@ import com.dskmusic.eliminai.editor.Tool
 
 /** Solo icono; al mantenerlo pulsado se muestra su nombre en el centro de la imagen. */
 @Composable
-private fun ToolTile(vm: EditorViewModel, selected: Boolean, label: Int, icon: ImageVector, onClick: () -> Unit) {
+private fun ToolTile(vm: EditorViewModel, selected: Boolean, label: Int, icon: ImageVector, accent: Boolean = false, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     Box(
-        Modifier.clip(RoundedCornerShape(14.dp)).background(if (selected) cs.primaryContainer else cs.surfaceContainerHigh)
+        Modifier.clip(RoundedCornerShape(14.dp)).background(if (accent) (if (selected) cs.tertiaryContainer else cs.tertiaryContainer.copy(alpha = 0.4f)) else if (selected) cs.primaryContainer else cs.surfaceContainerHigh)
             .pointerInput(Unit) { detectTapGestures(onTap = { onClick() }, onLongPress = { vm.hint(label) }) }
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 11.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
-    ) { Icon(icon, stringResource(label), Modifier.size(24.dp), tint = if (selected) cs.primary else cs.onSurfaceVariant) }
+    ) { Icon(icon, stringResource(label), Modifier.size(24.dp), tint = if (accent) cs.tertiary else if (selected) cs.primary else cs.onSurfaceVariant) }
 }
 
 /** Slider compacto: etiqueta pequeña y pista más baja. */
@@ -172,9 +173,10 @@ private fun ManualContent(vm: EditorViewModel, busy: Boolean) {
         ToolTile(vm, vm.tool == Tool.LASSO, R.string.tool_lasso, Icons.Default.Gesture) { vm.selectTool(Tool.LASSO) }
         ToolTile(vm, vm.tool == Tool.RECT, R.string.tool_rect, Icons.Default.CropSquare) { vm.selectTool(Tool.RECT) }
         ToolTile(vm, vm.tool == Tool.ERASER, R.string.tool_eraser, Icons.Default.Clear) { vm.selectTool(Tool.ERASER) }
+        ToolTile(vm, vm.tool == Tool.REVERT, R.string.tool_revert, Icons.Default.Restore, accent = true) { vm.selectTool(Tool.REVERT) }
         ToolTile(vm, vm.tool == Tool.HAND, R.string.tool_hand, Icons.Default.PanTool) { vm.selectTool(Tool.HAND) }
     }
-    if (vm.tool == Tool.BRUSH || vm.tool == Tool.ERASER) Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+    if (vm.tool == Tool.BRUSH || vm.tool == Tool.ERASER || vm.tool == Tool.REVERT) Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         Box(Modifier.weight(1f)) { CompactSlider(stringResource(R.string.brush_size), vm.brush, 6f..120f, "${vm.brush.toInt()}", { vm.brushPreview = it }) { vm.brush = it } }
         Box(Modifier.weight(1f)) { CompactSlider(stringResource(R.string.hardness), vm.hardness, 0f..1f, "${(vm.hardness * 100).toInt()} %", { vm.brushPreview = it }) { vm.hardness = it } }
     } else Hint(if (vm.tool == Tool.HAND) R.string.hand_hint else R.string.shape_hint)

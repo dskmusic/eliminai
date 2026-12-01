@@ -79,6 +79,8 @@
     <string name="help_tap_b">Con la herramienta Toque, toca un objeto y la IA lo perfila. Usa la opción menos para excluir partes seleccionadas por error. Después pulsa Eliminar, o usa la selección para recortar el sujeto en el modo Fondo.</string>
     <string name="help_auto_t">Detectar texto y objetos</string>
     <string name="help_auto_b">Detectar texto encuentra rótulos, subtítulos y marcas de agua; Detectar objetos encuentra personas y objetos comunes. Toca los recuadros para seleccionarlos y elige Eliminar. Con el modelo de Toque descargado, los objetos se recortan con precisión; si no, se usa su rectángulo.</string>
+    <string name="help_revert_t">Restaurar el original</string>
+    <string name="help_revert_b">¿Has quitado algo por error, como los ojos de un retrato? En Eliminar objetos, Manual, elige la herramienta Restaurar original (el icono de reloj resaltado, junto a Mano) y pinta sobre la zona: vuelven los píxeles originales, con bordes suaves que siguen la dureza del pincel. Cada restauración es un paso del historial, así que Deshacer y Rehacer funcionan igual que con las eliminaciones. Pintar donde no ha cambiado nada no hace nada.</string>
     <string name="help_bg_t">Quitar el fondo</string>
     <string name="help_bg_b">Detectar sujeto recorta el sujeto principal. Afina con los pinceles Restaurar y Borrar, desplaza o suaviza el borde, elige transparente, un color, un degradado, un fondo desenfocado u otra imagen y pulsa Aplicar.</string>
     <string name="help_models_t">Modelos de IA</string>
@@ -118,6 +120,7 @@
     <string name="mode_remove">Eliminar</string>
     <string name="mode_bg">Fondo</string>
     <string name="tool_hand">Mano</string>
+    <string name="tool_revert">Restaurar original</string>
     <string name="tool_brush">Pincel</string>
     <string name="tool_eraser">Goma</string>
     <string name="tool_lasso">Lazo</string>

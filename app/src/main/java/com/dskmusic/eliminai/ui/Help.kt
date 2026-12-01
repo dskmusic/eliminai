@@ -37,6 +37,7 @@ private val topics = listOf(
     R.string.help_remove_t to R.string.help_remove_b,
     R.string.help_tap_t to R.string.help_tap_b,
     R.string.help_auto_t to R.string.help_auto_b,
+    R.string.help_revert_t to R.string.help_revert_b,
     R.string.help_bg_t to R.string.help_bg_b,
     R.string.help_models_t to R.string.help_models_b,
     R.string.help_save_t to R.string.help_save_b,

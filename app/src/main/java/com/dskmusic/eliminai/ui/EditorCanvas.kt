@@ -166,6 +166,7 @@ fun EditorCanvas(vm: EditorViewModel, vt: ViewTransform, modifier: Modifier = Mo
             BgCompose.draw(nc, w, matte, dst, vm.bg, blur, smooth)
         } else nc.drawBitmap(w, null, dst, imgPaint)
         if (vm.mode == Mode.REMOVE && !vm.comparing) vm.mask?.let { nc.drawBitmap(it, null, dst, tint) }
+        if (vm.mode == Mode.REMOVE && !vm.comparing) vm.revMask?.let { nc.drawBitmap(it, null, dst, tint) }
     }
 
     Box(

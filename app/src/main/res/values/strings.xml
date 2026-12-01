@@ -79,6 +79,8 @@
     <string name="help_tap_b">With the Tap tool, touch an object and the AI outlines it. Use the minus option to exclude parts that were selected by mistake. Then tap Remove, or use the selection to cut out the subject in the Background mode.</string>
     <string name="help_auto_t">Detect text and objects</string>
     <string name="help_auto_b">Detect text finds captions, signs and watermarks; Detect objects finds people and common objects. Tap boxes to select them and choose Remove. With the Tap model downloaded, objects are cut out precisely; otherwise their rectangle is used.</string>
+    <string name="help_revert_t">Restore the original</string>
+    <string name="help_revert_b">Removed something by mistake, like the eyes in a portrait? In Remove objects, Manual, pick the Restore original tool (the highlighted clock icon, next to Hand) and paint over the area: the original pixels come back, with soft edges that follow the brush hardness. Every restore is a step in the history, so Undo and Redo work with it just like with removals. Painting where nothing changed does nothing.</string>
     <string name="help_bg_t">Remove the background</string>
     <string name="help_bg_b">Detect subject cuts the main subject out. Refine with Restore and Erase brushes, shift or soften the edge, then choose transparent, a solid color, a gradient, a blurred background or another image and tap Apply.</string>
     <string name="help_models_t">AI models</string>
@@ -118,6 +120,7 @@
     <string name="mode_remove">Remove</string>
     <string name="mode_bg">Background</string>
     <string name="tool_hand">Hand</string>
+    <string name="tool_revert">Restore original</string>
     <string name="tool_brush">Brush</string>
     <string name="tool_eraser">Eraser</string>
     <string name="tool_lasso">Lasso</string>
