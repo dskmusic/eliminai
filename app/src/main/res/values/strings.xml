@@ -213,4 +213,8 @@
     <string name="exit_btn">Leave</string>
     <string name="hires_inpaint">High-resolution removal</string>
     <string name="hires_inpaint_hint">Fills large areas in native 512 px tiles instead of shrinking them: sharper results, but slower. Off by default.</string>
+    <string name="tab_manual">Manual</string>
+    <string name="tab_auto">Auto</string>
+    <string name="chip_remove_bg">Remove background</string>
+    <string name="detect_short">Detect</string>
 </resources>

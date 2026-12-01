@@ -213,4 +213,8 @@
     <string name="exit_btn">Salir</string>
     <string name="hires_inpaint">Eliminar en alta resolución</string>
     <string name="hires_inpaint_hint">Rellena las zonas grandes en teselas nativas de 512 px en vez de reducirlas: resultado más nítido, pero más lento. Desactivado por defecto.</string>
+    <string name="tab_manual">Manual</string>
+    <string name="tab_auto">Auto</string>
+    <string name="chip_remove_bg">Quitar fondo</string>
+    <string name="detect_short">Detectar</string>
 </resources>

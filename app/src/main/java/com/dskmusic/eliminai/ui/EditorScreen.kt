@@ -6,6 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -117,20 +118,8 @@ fun EditorScreen(vm: EditorViewModel, nav: Nav, onExit: () -> Unit) {
                 title = { AppTitle(26.sp, showBy = false) },
                 navigationIcon = { BackButton(onExit) },
                 actions = {
-                    IconButton({ vm.undo() }, enabled = vm.history.canUndo && vm.busyRes == null) { Icon(Icons.AutoMirrored.Filled.Undo, stringResource(R.string.undo)) }
-                    IconButton({ vm.redo() }, enabled = vm.history.canRedo && vm.busyRes == null) { Icon(Icons.AutoMirrored.Filled.Redo, stringResource(R.string.redo)) }
-                    // Mantener pulsado = ver la imagen original.
-                    Box(
-                        Modifier.size(48.dp).pointerInput(Unit) { detectTapGestures(onPress = { vm.comparing = true; tryAwaitRelease(); vm.comparing = false }) },
-                        contentAlignment = Alignment.Center,
-                    ) { Icon(Icons.Default.Compare, stringResource(R.string.compare)) }
-                    Box {
-                        IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, null) }
-                        DropdownMenu(menu, { menu = false }) {
-                            DropdownMenuItem({ Text(stringResource(R.string.save)) }, { menu = false; saveDialog = true }, leadingIcon = { Icon(Icons.Default.Save, null) })
-                            DropdownMenuItem({ Text(stringResource(R.string.share)) }, { menu = false; vm.share { ctx.startActivity(it) } }, leadingIcon = { Icon(Icons.Default.Share, null) })
-                        }
-                    }
+                    TextButton({ saveDialog = true }) { Text(stringResource(R.string.save).uppercase(), style = MaterialTheme.typography.titleMedium) }
+                    IconButton({ vm.share { ctx.startActivity(it) } }) { Icon(Icons.Default.Share, stringResource(R.string.share)) }
                 },
             )
         },
@@ -149,7 +138,7 @@ fun EditorScreen(vm: EditorViewModel, nav: Nav, onExit: () -> Unit) {
             } else {
                 Column(Modifier.fillMaxSize()) {
                     CanvasArea(vm, vt, scope, toastShown, Modifier.weight(1f).fillMaxWidth())
-                    Panel(vm, { bgPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, Modifier.fillMaxWidth().heightIn(max = 320.dp))
+                    Panel(vm, { bgPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, Modifier.fillMaxWidth().heightIn(max = 270.dp))
                 }
             }
         }
@@ -161,10 +150,28 @@ private fun CanvasArea(vm: EditorViewModel, vt: ViewTransform, scope: CoroutineS
     val ctx = LocalContext.current
     Box(modifier.clipToBounds().background(MaterialTheme.colorScheme.surfaceVariant)) {
         EditorCanvas(vm, vt, Modifier.fillMaxSize())
-        Row(Modifier.align(Alignment.TopEnd).padding(6.dp)) {
+        // Se ocultan mientras se dibuja: ahí aparece la lupa.
+        if (!vt.touching) Row(Modifier.align(Alignment.TopEnd).padding(6.dp)) {
             IconButton({ vt.fitScreen(scope) }) { Icon(Icons.Default.FitScreen, stringResource(R.string.fit_screen)) }
             IconButton({ vt.actualPixels(scope) }) { Icon(Icons.Default.ZoomIn, stringResource(R.string.actual_pixels)) }
         }
+        val chip = Modifier.size(36.dp).background(androidx.compose.ui.graphics.Color(0x99000000), androidx.compose.foundation.shape.CircleShape)
+        // Cajas con clickable (no IconButton, que fuerza 48 dp): mismo tamaño que el botón de comparar.
+        Row(Modifier.align(Alignment.BottomStart).padding(10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            val busy = vm.busyRes != null
+            listOf(Triple(Icons.AutoMirrored.Filled.Undo, R.string.undo, vm.canUndo), Triple(Icons.AutoMirrored.Filled.Redo, R.string.redo, vm.canRedo)).forEachIndexed { i, (ic, d, on) ->
+                val en = on && !busy
+                Box(chip.clickable(enabled = en) { if (i == 0) vm.undo() else vm.redo() }, contentAlignment = Alignment.Center) {
+                    Icon(ic, stringResource(d), Modifier.size(20.dp), tint = androidx.compose.ui.graphics.Color.White.copy(alpha = if (en) 1f else 0.4f))
+                }
+            }
+        }
+        FloatingAction(vm, Modifier.align(Alignment.BottomCenter).padding(10.dp))
+        // Mantener pulsado = ver la imagen original.
+        Box(
+            Modifier.align(Alignment.BottomEnd).padding(10.dp).then(chip).pointerInput(Unit) { detectTapGestures(onPress = { vm.comparing = true; tryAwaitRelease(); vm.comparing = false }) },
+            contentAlignment = Alignment.Center,
+        ) { Icon(Icons.Default.Compare, stringResource(R.string.compare), Modifier.size(20.dp), tint = androidx.compose.ui.graphics.Color.White) }
         vm.busyRes?.let { r ->
             Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0x66000000)), contentAlignment = Alignment.Center) {
                 Surface(shape = RoundedCornerShape(16.dp), tonalElevation = 6.dp) {

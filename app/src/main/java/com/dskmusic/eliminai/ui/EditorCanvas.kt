@@ -27,6 +27,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -56,6 +57,7 @@ class ViewTransform {
     var scale by mutableFloatStateOf(1f)
     var tx by mutableFloatStateOf(0f)
     var ty by mutableFloatStateOf(0f)
+    var touching by mutableStateOf(false)   // un dedo dibuja (se muestra la lupa)
     var vw = 0f; var vh = 0f           // tamaño de la vista
     var iw = 0; var ih = 0             // tamaño de la imagen
     private var anim: Job? = null
@@ -145,11 +147,25 @@ fun EditorCanvas(vm: EditorViewModel, vt: ViewTransform, modifier: Modifier = Mo
     vt.iw = vm.imgW; vt.ih = vm.imgH
     var cursor by remember { mutableStateOf<Offset?>(null) }
     var cursorR by remember { mutableStateOf(0f) }
+    var loupeRight by remember { mutableStateOf(false) }   // la lupa salta a la esquina contraria si el dedo se acerca
     androidx.compose.runtime.LaunchedEffect(bmp) { vt.reset() }
 
     fun brushPx(): Float {                                   // diámetro del pincel en píxeles de la imagen
         val dp = vm.brush * density.density
         return if (EliminaiApp.prefs.brushFollowsZoom) dp / vt.fit else dp / (vt.fit * vt.scale)
+    }
+
+    fun scene(nc: android.graphics.Canvas, dst: RectF, w: Bitmap, smooth: Boolean) {
+        imgPaint.isFilterBitmap = smooth
+        nc.drawRect(dst, checker)
+        val matte = vm.matte
+        val orig = vm.original
+        if (vm.comparing && orig != null) nc.drawBitmap(orig, null, dst, imgPaint)
+        else if (vm.mode == Mode.BG && matte != null) {
+            val blur = if (vm.bg.kind == 3) vm.blurPreview(vm.bg.blur) else null
+            BgCompose.draw(nc, w, matte, dst, vm.bg, blur, smooth)
+        } else nc.drawBitmap(w, null, dst, imgPaint)
+        if (vm.mode == Mode.REMOVE && !vm.comparing) vm.mask?.let { nc.drawBitmap(it, null, dst, tint) }
     }
 
     Box(
@@ -171,7 +187,7 @@ fun EditorCanvas(vm: EditorViewModel, vt: ViewTransform, modifier: Modifier = Mo
                         val pressed = ev.changes.count { it.pressed }
                         if (pressed == 0) { ev.changes.forEach { it.consume() }; break }
                         if (pressed >= 2) {
-                            if (!multi) { multi = true; if (started) { vm.strokeCancel(); started = false }; cursor = null }
+                            if (!multi) { multi = true; if (started) { vm.strokeCancel(); started = false }; cursor = null; vt.touching = false }
                             vt.gesture(ev.calculateCentroid(), ev.calculateZoom(), ev.calculatePan())
                             ev.changes.forEach { it.consume() }
                         } else if (!multi) {
@@ -180,7 +196,10 @@ fun EditorCanvas(vm: EditorViewModel, vt: ViewTransform, modifier: Modifier = Mo
                             maxDist = max(maxDist, (pos - down.position).getDistance())
                             tracker.addPosition(ch.uptimeMillis, pos)
                             if (tool.draws) {
-                                cursor = pos; cursorR = brushPx() * vt.fit * vt.scale / 2f
+                                cursor = pos; cursorR = brushPx() * vt.fit * vt.scale / 2f; vt.touching = true
+                                val ls = 120.dp.toPx(); val lm = 8.dp.toPx(); val pad = 24.dp.toPx()
+                                val lx = if (loupeRight) vt.vw - lm - ls else lm
+                                if (pos.x in (lx - pad)..(lx + ls + pad) && pos.y < lm + ls + pad) loupeRight = !loupeRight
                                 if (!started && maxDist > slop) { started = true; vm.strokeStart(vt.toImage(down.position), brushPx()); vm.strokeMove(vt.toImage(pos), brushPx()) }
                                 else if (started) vm.strokeMove(vt.toImage(pos), brushPx())
                             } else if (maxDist > slop || moved) {
@@ -191,7 +210,7 @@ fun EditorCanvas(vm: EditorViewModel, vt: ViewTransform, modifier: Modifier = Mo
                             ch.consume()
                         } else ev.changes.forEach { it.consume() }
                     }
-                    cursor = null
+                    cursor = null; vt.touching = false
                     if (multi) { if (vt.scale < 1f) vt.animateTo(scope, 1f, null); return@awaitEachGesture }
                     if (tool.draws) {
                         if (started) vm.strokeEnd()
@@ -220,19 +239,7 @@ fun EditorCanvas(vm: EditorViewModel, vt: ViewTransform, modifier: Modifier = Mo
             val l = (size.width - fw) / 2f; val t = (size.height - fh) / 2f
             val dst = RectF(l, t, l + fw, t + fh)
             val sc = vt.scale
-            imgPaint.isFilterBitmap = sc * fit < 3f
-            drawIntoCanvas { c ->
-                val nc = c.nativeCanvas
-                nc.drawRect(dst, checker)
-                val matte = vm.matte
-                val orig = vm.original
-                if (vm.comparing && orig != null) nc.drawBitmap(orig, null, dst, imgPaint)
-                else if (vm.mode == Mode.BG && matte != null) {
-                    val blur = if (vm.bg.kind == 3) vm.blurPreview(vm.bg.blur) else null
-                    BgCompose.draw(nc, w, matte, dst, vm.bg, blur, sc * fit < 3f)
-                } else nc.drawBitmap(w, null, dst, imgPaint)
-                if (vm.mode == Mode.REMOVE && !vm.comparing) vm.mask?.let { nc.drawBitmap(it, null, dst, tint) }
-            }
+            drawIntoCanvas { c -> scene(c.nativeCanvas, dst, w, sc * fit < 3f) }
             fun px(p: Offset) = Offset(l + p.x * fit, t + p.y * fit)
             val lw = 2.dp.toPx() / sc
             if (vm.mode == Mode.REMOVE) {
@@ -259,13 +266,43 @@ fun EditorCanvas(vm: EditorViewModel, vt: ViewTransform, modifier: Modifier = Mo
                 }
             }
         }
-        // Cursor del pincel con su tamaño real a la escala actual (no se transforma con la capa).
+        // Cursor del pincel con su tamaño real a la escala actual y lupa de detalle (no se transforman con la capa).
         Canvas(Modifier.fillMaxSize()) {
+            // Vista previa del pincel en el centro mientras se mueve el slider de tamaño/dureza.
+            if (vm.brushPreview) {
+                val ctr = Offset(size.width / 2, size.height / 2); val r = brushPx() * vt.fit * vt.scale / 2f
+                val col = Color(0x99FF1744); val h = vm.hardness
+                if (h >= 0.97f) drawCircle(col, r, ctr)
+                else drawCircle(androidx.compose.ui.graphics.Brush.radialGradient(0f to col, h to col, 1f to Color.Transparent, center = ctr, radius = r), r, ctr)
+                drawCircle(Color.White, r, ctr, style = Stroke(1.5.dp.toPx()))
+            }
             val c = cursor ?: return@Canvas
-            if (vm.tool.draws && vm.tool != Tool.LASSO && vm.tool != Tool.RECT) {
+            if (!vm.tool.draws) return@Canvas
+            val rev = vm.rev; val mrev = vm.maskRev; val trev = vm.matteRev   // redibuja la lupa al pintar
+            val brushLike = vm.tool != Tool.LASSO && vm.tool != Tool.RECT
+            if (brushLike) {
                 drawCircle(Color.Black, cursorR + 1.dp.toPx(), c, style = Stroke(1.dp.toPx()))
                 drawCircle(Color.White, cursorR, c, style = Stroke(1.5.dp.toPx()))
             }
+            val w = vm.work ?: return@Canvas
+            val ls = 120.dp.toPx(); val lm = 8.dp.toPx(); val r = 14.dp.toPx()
+            val bl = if (loupeRight) size.width - lm - ls else lm
+            val cx = bl + ls / 2; val cy = lm + ls / 2
+            val fit = min(size.width / w.width, size.height / w.height)
+            val ip = vt.toImage(c)
+            val mag = 2.5f
+            val s = fit * vt.scale * mag                       // píxeles de lupa por píxel de imagen
+            val dst = RectF(cx - ip.x * s, cy - ip.y * s, cx - ip.x * s + w.width * s, cy - ip.y * s + w.height * s)
+            val box = androidx.compose.ui.graphics.Path().apply { addRoundRect(androidx.compose.ui.geometry.RoundRect(bl, lm, bl + ls, lm + ls, androidx.compose.ui.geometry.CornerRadius(r))) }
+            clipPath(box) {
+                drawRect(Color.Black, Offset(bl, lm), Size(ls, ls))
+                drawIntoCanvas { cv -> scene(cv.nativeCanvas, dst, w, s < 3f) }
+                if (brushLike) {
+                    drawCircle(Color.Black, cursorR * mag + 1.dp.toPx(), Offset(cx, cy), style = Stroke(1.dp.toPx()))
+                    drawCircle(Color.White, cursorR * mag, Offset(cx, cy), style = Stroke(1.5.dp.toPx()))
+                } else drawCircle(Color.White, 3.dp.toPx(), Offset(cx, cy))
+            }
+            drawRoundRect(Color.White, Offset(bl, lm), Size(ls, ls), androidx.compose.ui.geometry.CornerRadius(r), style = Stroke(2.dp.toPx()))
         }
     }
 }
