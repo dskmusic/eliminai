@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Eliminai by DSK</string>
+    <string name="app_name">EliminAI</string>
     <string name="tagline">Elimina partes de tus fotos con IA: todo se ejecuta en tu dispositivo.</string>
     <string name="made_with">Made with ❤️ by</string>
 

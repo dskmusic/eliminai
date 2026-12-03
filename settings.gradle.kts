@@ -20,5 +20,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Eliminai"
+rootProject.name = "EliminAI"
 include(":app")
